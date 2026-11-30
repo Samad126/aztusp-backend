@@ -1,4 +1,3 @@
-import logging
 import os
 from contextlib import asynccontextmanager
 
@@ -8,8 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api.deps import get_store, get_timetable_source
 from .api.errors import register_error_handlers
 from .api.routers import auth, courses, me, notifications, preferences, system, telegram
+from .observability import setup as setup_logging
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+setup_logging("api")
 
 API_PREFIX = "/api/v1"
 
@@ -79,7 +79,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    # sentry-trace and baggage link a frontend error to the backend error of the same request.
+    allow_headers=["Authorization", "Content-Type", "sentry-trace", "baggage"],
     expose_headers=["Content-Disposition"],
 )
 

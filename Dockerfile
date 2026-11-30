@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
-RUN useradd --create-home appuser
+RUN useradd --create-home appuser && mkdir /srv/logs && chown appuser /srv/logs
 USER appuser
 
 EXPOSE 8000

@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import urljoin
 
 from ..config import Settings
 from ..db import Notifications, Subscription, UserStore
@@ -11,16 +10,9 @@ from ..scraping.client import BadCredentials, SiteScraper
 from ..scraping.targets import TARGETS_BY_NAME
 from .attendance import ABSENT, find_attendance_changes, format_attendance_message, take_attendance_snapshot
 from .config import WatcherSettings, watched_fields
-from .notify import format_message, notify
+from .notify import Message, format_message, notify
 from .results import find_changes, take_snapshot
-from .tabs import (
-    find_score_changes,
-    find_work_changes,
-    format_score_message,
-    format_work_message,
-    take_score_snapshot,
-    take_work_snapshot,
-)
+from .tabs import find_score_changes, format_score_message, take_score_snapshot
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +27,7 @@ class CourseWatch:
     flag: str  # the notification setting that turns it on
     take: Callable[[SiteScraper, list[dict]], list[dict]]
     changes: Callable[[list[dict], list[dict]], list]
-    message: Callable[[list, str], tuple[str, str]]  # (changes, frontend_url) -> subject, body
+    message: Callable[[list], Message]
     wanted: Callable[[object, Notifications], bool] = lambda change, notifications: True  # which changes this student asked for
 
 
@@ -49,7 +41,7 @@ COURSE_WATCHES = (
         # The snapshot keeps every mark, so turning one kind on later does not announce the marks already there.
         wanted=lambda change, notifications: notifications.absent if change.new == ABSENT else notifications.present,
     ),
-    CourseWatch("work", "assessments", take_work_snapshot, find_work_changes, format_work_message),
+    # No watch on the tasks tab: a teacher adding or editing a seminar is not a result, so it is not announced.
     CourseWatch("scores", "course_scores", take_score_snapshot, find_score_changes, format_score_message),
 )
 
@@ -116,9 +108,8 @@ class Watcher:
 
         changes = find_changes(saved["courses"], current, fields)
         if changes:
-            site_url = urljoin(self.settings.dashboard_url, SCORES.path)
-            subject, body = format_message(changes, self.watcher_settings.frontend_url, site_url)
-            notify(self.watcher_settings, subscription.notifications.email, subscription.telegram_chat_id, subject, body)
+            message = format_message(changes)
+            notify(self.watcher_settings, subscription.notifications.email, subscription.telegram_chat_id, message)
         log.info("User %s: checked %d courses, %d changed", user_id, len(current), len(changes))
         # Saved even when a channel failed: the failure is logged, and a retry would re-send to the channels that worked.
         self.store.save_snapshot(user_id, {"fields": list(fields), "courses": current})
@@ -141,7 +132,7 @@ class Watcher:
 
         changes = [c for c in watch.changes(previous, current) if watch.wanted(c, subscription.notifications)]
         if changes:
-            subject, body = watch.message(changes, self.watcher_settings.frontend_url)
-            notify(self.watcher_settings, subscription.notifications.email, subscription.telegram_chat_id, subject, body)
+            message = watch.message(changes)
+            notify(self.watcher_settings, subscription.notifications.email, subscription.telegram_chat_id, message)
         log.info("User %s: checked %s in %d courses, %d changed", user_id, watch.name, len(current), len(changes))
         self.store.save_course_snapshot(user_id, watch.name, {"courses": current})

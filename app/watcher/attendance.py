@@ -5,7 +5,8 @@ from dataclasses import dataclass
 
 from ..scraping import courses
 from ..scraping.client import SiteScraper
-from .links import CourseLink, course_links
+from .links import CourseLink
+from .notify import Message, esc, hl, subject_for
 from .tabs import UNREADABLE, take_course_snapshot
 
 log = logging.getLogger(__name__)
@@ -76,28 +77,18 @@ def find_attendance_changes(previous: list[dict], current: list[dict]) -> list[A
     return changes
 
 
-def format_attendance_message(changes: list[AttendanceChange], frontend_url: str) -> tuple[str, str]:
-    """Subject and body naming each course and the meetings whose mark changed, with links to the attendance tab."""
+def format_attendance_message(changes: list[AttendanceChange]) -> Message:
+    """Each course and the meetings whose mark changed, with the new mark."""
     by_course: dict[str, list[AttendanceChange]] = {}
     for change in changes:
         by_course.setdefault(change.course, []).append(change)
 
-    if len(by_course) == 1:
-        subject = f"AZTUSP: attendance updated for {next(iter(by_course))}"
-    else:
-        subject = f"AZTUSP: attendance updated for {len(by_course)} courses"
-
     blocks = []
     for course, items in by_course.items():
-        lines = [f"Course: {course}"]
+        lines = [esc(course)]
         for change in items:
-            line = f"Session {change.session}"
-            if change.date:
-                line += f" ({change.date})"
-            line += f": {MARK_LABELS[change.new]}"
-            if change.old is not None:
-                line += f" (was {MARK_LABELS[change.old]})"
-            lines.append(line)
-        lines.append(course_links(frontend_url, items[0].link, "attendance"))
+            when = f"Session {esc(change.session)}" + (f", {esc(change.date)}" if change.date else "")
+            lines.append(f"{when}: {hl(MARK_LABELS[change.new])}")
         blocks.append("\n".join(lines))
-    return subject, "\n\n".join(blocks)
+    title = "Attendance updated"
+    return Message(subject_for(title, list(by_course)), title, "\n\n".join(blocks))

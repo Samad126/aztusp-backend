@@ -13,3 +13,6 @@ samples/
 
 # Claude Code local overrides
 .claude/settings.local.json
+
+# Log files (app/observability.py)
+logs/

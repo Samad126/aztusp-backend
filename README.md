@@ -271,7 +271,7 @@ What a student can watch (`PUT /api/v1/me/notifications`):
 
 | Field | Watches | Message names |
 |---|---|---|
-| `grades` | Everything about grades: the final score and grade (scores page), the points before the final exam (Cari müvəffəqiyyət tab), and the quizzes, midterms and other assessments the teachers post (Qiymətləndirmə tab) | The course and what changed: the new result, a score, or an assessment named as a seminar (`Məşğələ`) or individual work (`Sərbəst iş`) |
+| `grades` | Results: the final score and grade (scores page) and the points before the final exam (Cari müvəffəqiyyət tab) | The course and each new score |
 | `attendance` | Attendance journal (Davamiyyət): each class meeting of the student, when it is marked absent or present | The course and each meeting that changed |
 
 At least one of the two must be on. Both are `false` by default. Settings saved before `grades` existed read back as `grades: true`
@@ -279,19 +279,27 @@ when any of their grade watches was on.
 
 **Attendance marks:** the watcher reports a meeting whose mark becomes absent (`q/b`) or present (`i/e`), including one that was
 blank or not entered before. A mark that stays the same is not sent, and neither is a meeting going back to blank. Messages look like
-`Session 3 (22.09): absent (was not entered)` or `Session 4 (06.10): present`.
+`Session 3, 22.09: absent` or `Session 4, 06.10: present`.
 
-**Individual work and course scores:** the individual work's detail id (the row's `send_view` id) identifies it across
-checks. A work without one is matched by its content, so renumbering doesn't count as a change, but editing such a work
-shows it as new.
+**Seminars and individual work are not announced.** A teacher adding or editing a seminar or individual work on the
+Qiymətləndirmə tab is not a result, so the watcher doesn't read that tab. The `assessments` setting is still accepted, but has no effect.
 
 For every course tab, a course seen for the first time is recorded without announcing what it already holds. A course
 whose page cannot be read this time keeps its last results, so a failing page is not reported as things disappearing or
 appearing. Turning a watch off forgets its saved results, so turning it on again starts from a new baseline.
 
-**Links:** each message ends with links to the same place in AZTUSP and on the university site. Attendance, individual work
-and course scores link to that course's tab in AZTUSP (`/courses/<lec_open_idx>?tab=attendance`, `tasks` or `scores`),
-and results link to the grades page. Each course's university link is the same tab on the portal.
+**Message format:** short, with no links. A bold title, then each course with its new values. Only the new value is shown,
+not the old one. The value is highlighted in a bold code box (Telegram HTML `<b><code>…</code></b>`, which Telegram
+turns into `bold` + `code` message entities). Email sends the same text as HTML, with a plain-text copy.
+
+```
+Result updated · Calculus          (email subject)
+
+Result updated
+Calculus (2026 Tədris ili payiz Semestr)
+Final score: 87
+Grade: B
+```
 
 **Students never send a chat id.** Telegram is connected from the frontend:
 
@@ -328,7 +336,7 @@ Shared settings (in `.env`, used for every student):
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | The mail account that sends emails. Port 587 uses STARTTLS, 465 uses SSL |
 | `TELEGRAM_BOT_TOKEN` | Token of the bot. The watcher uses it to answer link messages and send messages |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@`. The API uses it to build the link |
-| `FRONTEND_URL` | The AZTUSP site that the links in a message open (default `https://aztu.alakbaroff.com`) |
+| `FRONTEND_URL` | The AZTUSP site address (default `https://aztu.alakbaroff.com`); messages no longer contain links |
 
 Set at least one channel. A channel is enabled once any of its variables is set, and a partly filled channel is a
 startup error.
@@ -350,6 +358,19 @@ docker compose up -d --build watcher                 # run the loop on the serve
 
 The deploy workflow rebuilds `api` and `watcher` on every push to `main`. The watcher's health is not checked,
 so look at `docker compose logs watcher` after a deploy.
+
+## Error reporting
+
+Both services log through `app/observability.py`:
+
+- **Log files:** `LOG_DIR/api.log` and `LOG_DIR/watcher.log` (default `logs/`; 5 MB × 5 rotated files each). With
+  Docker Compose they are in the `logs` volume, so they survive restarts and crashes:
+  `docker compose exec watcher tail -n 200 /srv/logs/watcher.log`. A crash that stops the process is logged at `CRITICAL`
+  with its stack trace before the process exits.
+- **Sentry** (optional): set `SENTRY_DSN` (and `SENTRY_ENVIRONMENT`) and every `log.error` / `log.exception` and every
+  unhandled error is sent with its stack trace. This covers failed checks, failed email/Telegram sends, portal (502) and
+  database (503) failures, and 500s. Request bodies, `Authorization` headers and the bot token are removed before sending.
+  Expected client errors (401, 404, 409, 422) are not reported.
 
 ## Disclaimer
 

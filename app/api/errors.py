@@ -17,6 +17,8 @@ from ..scraping.tasks import TaskClosed, TaskNotFound
 UNAUTHORIZED = {
     401: {"model": Detail, "description": "Missing, invalid or expired token, or the site session expired (log in again)."}
 }
+log = logging.getLogger(__name__)
+
 SITE_DOWN = {502: {"model": Detail, "description": "The university site could not be reached or failed."}}
 
 
@@ -34,6 +36,8 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestException)
     async def request_error(request: Request, exc: RequestException):
+        # The client only sees "site request failed"; the log (file and Sentry) keeps which page and why.
+        log.error("%s %s: university site request failed: %s", request.method, request.url.path, exc, exc_info=exc)
         return JSONResponse({"detail": f"Site request failed: {exc}"}, status_code=502)
 
     @app.exception_handler(CourseNotFound)
@@ -60,7 +64,13 @@ def register_error_handlers(app: FastAPI) -> None:
     async def file_not_found(request: Request, exc: FileNotFound):
         return JSONResponse({"detail": str(exc)}, status_code=404)
 
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception):
+        # Logged here so the reason lands in the log file too; Sentry also captures it through its FastAPI integration.
+        log.exception("%s %s: unhandled error", request.method, request.url.path, exc_info=exc)
+        return JSONResponse({"detail": "Internal server error"}, status_code=500)
+
     @app.exception_handler(psycopg.OperationalError)
     async def database_unavailable(request: Request, exc: psycopg.OperationalError):
-        logging.getLogger(__name__).error("Database unavailable: %s", exc)
+        log.error("%s %s: database unavailable: %s", request.method, request.url.path, exc, exc_info=exc)
         return JSONResponse({"detail": "Database unavailable, try again shortly"}, status_code=503)

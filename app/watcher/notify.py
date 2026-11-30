@@ -1,14 +1,20 @@
-"""Deliver a result change: email through the SMTP relay and Telegram through the shared bot."""
+"""Deliver a result change: email through the SMTP relay and Telegram through the shared bot.
 
+Messages are written as Telegram HTML: the title is bold and each new value sits in a bold code box, so it stands out.
+Email sends the same text as an HTML part, with a plain-text copy for clients that show only text.
+"""
+
+import html
 import logging
+import re
 import smtplib
 import ssl
+from dataclasses import dataclass
 from email.message import EmailMessage
 
 import requests
 
 from .config import SmtpSettings, WatcherSettings
-from .links import grades_links
 from .results import Change
 
 log = logging.getLogger(__name__)
@@ -18,38 +24,62 @@ FIELD_LABELS = {
     "final_score": "Final score",
     "grade": "Grade",
 }
+EMAIL_STYLE = "code{background:#e8eefc;color:#0b3d91;padding:1px 6px;border-radius:4px;font-size:1.05em}"
 
 
 class NotifyError(RuntimeError):
     pass
 
 
-def format_message(changes: list[Change], frontend_url: str, site_url: str) -> tuple[str, str]:
-    """Subject and body naming each course and the result that changed, then links to the grades page and the university's."""
+@dataclass(frozen=True)
+class Message:
+    subject: str  # the email subject
+    title: str  # the bold first line, in both channels
+    body: str  # Telegram HTML: site values escaped, new values wrapped in hl()
+
+    @property
+    def html(self) -> str:
+        return f"<b>{esc(self.title)}</b>\n{self.body}"
+
+    @property
+    def text(self) -> str:
+        return html.unescape(re.sub(r"<[^>]+>", "", self.html))
+
+
+def esc(value: object) -> str:
+    return html.escape(str(value), quote=False)
+
+
+def hl(value: object) -> str:
+    """A highlighted value: Telegram shows it bold in a code box."""
+    return f"<b><code>{esc(value)}</code></b>"
+
+
+def subject_for(title: str, courses: list[str]) -> str:
+    return f"{title} · {courses[0]}" if len(courses) == 1 else f"{title} · {len(courses)} courses"
+
+
+def plain_message(subject: str, text: str) -> Message:
+    """A message without highlights, e.g. the watcher's test message."""
+    return Message(subject, subject, esc(text))
+
+
+def format_message(changes: list[Change]) -> Message:
+    """Each course whose final score or grade changed, with the new value."""
     courses: dict[tuple[str | None, str], list[Change]] = {}
     for change in changes:
         courses.setdefault((change.semester, change.course), []).append(change)
 
-    if len(courses) == 1:
-        subject = f"AZTUSP: result updated for {next(iter(courses))[1]}"
-    else:
-        subject = f"AZTUSP: results updated for {len(courses)} courses"
-
     blocks = []
     for (semester, course), items in courses.items():
-        lines = [f"Course: {course}"]
-        if semester:
-            lines.append(f"Semester: {semester}")
-        for change in items:
-            line = f"{FIELD_LABELS.get(change.field, change.field)}: {change.new}"
-            if change.old is not None:
-                line += f" (was {change.old})"
-            lines.append(line)
+        lines = [esc(course) + (f" ({esc(semester)})" if semester else "")]
+        lines += [f"{FIELD_LABELS.get(c.field, c.field)}: {hl(c.new)}" for c in items]
         blocks.append("\n".join(lines))
-    return subject, "\n\n".join(blocks) + "\n\n" + grades_links(frontend_url, site_url)
+    title = "Result updated" if len(courses) == 1 else "Results updated"
+    return Message(subject_for(title, [course for _, course in courses]), title, "\n\n".join(blocks))
 
 
-def notify(settings: WatcherSettings, email: str | None, telegram_chat_id: str | None, subject: str, body: str) -> bool:
+def notify(settings: WatcherSettings, email: str | None, telegram_chat_id: str | None, message: Message) -> bool:
     """Send to the given addresses over the configured channels. Failures are logged, not raised; True only if every send worked."""
     ok = True
     if email:
@@ -58,7 +88,7 @@ def notify(settings: WatcherSettings, email: str | None, telegram_chat_id: str |
             ok = False
         else:
             try:
-                send_email(settings.smtp, email, subject, body)
+                send_email(settings.smtp, email, message)
                 log.info("Sent by email")
             except NotifyError as exc:
                 log.error("%s", exc)
@@ -69,7 +99,7 @@ def notify(settings: WatcherSettings, email: str | None, telegram_chat_id: str |
             ok = False
         else:
             try:
-                send_telegram(settings.telegram_bot_token, telegram_chat_id, f"{subject}\n\n{body}")
+                send_telegram(settings.telegram_bot_token, telegram_chat_id, message.html, html=True)
                 log.info("Sent by Telegram")
             except NotifyError as exc:
                 log.error("%s", exc)
@@ -77,12 +107,17 @@ def notify(settings: WatcherSettings, email: str | None, telegram_chat_id: str |
     return ok
 
 
-def send_email(settings: SmtpSettings, to: str, subject: str, body: str) -> None:
+def send_email(settings: SmtpSettings, to: str, content: Message) -> None:
     message = EmailMessage()
-    message["Subject"] = subject
+    message["Subject"] = content.subject
     message["From"] = settings.sender
     message["To"] = to
-    message.set_content(body)
+    message.set_content(content.text)
+    message.add_alternative(
+        f'<html><head><style>{EMAIL_STYLE}</style></head><body>'
+        f'<div style="white-space:pre-line;font-family:sans-serif;font-size:15px">{content.html}</div></body></html>',
+        subtype="html",
+    )
 
     # smtplib's own default context skips certificate checks, and this sends the account password.
     context = ssl.create_default_context()
@@ -100,12 +135,16 @@ def send_email(settings: SmtpSettings, to: str, subject: str, body: str) -> None
         raise NotifyError(f"Email failed: {exc}") from None
 
 
-def send_telegram(token: str, chat_id: str, text: str) -> None:
+def send_telegram(token: str, chat_id: str, text: str, html: bool = False) -> None:
+    """Send `text`; with html=True it is parsed as Telegram HTML (bold, code), which Telegram turns into message entities."""
+    payload = {"chat_id": chat_id, "text": text}
+    if html:
+        payload["parse_mode"] = "HTML"
     # The request URL holds the bot token, so errors are re-raised without the original exception text.
     try:
         response = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": text},
+            json=payload,
             timeout=TIMEOUT,
         )
     except requests.RequestException as exc:

@@ -23,18 +23,9 @@ from app.watcher.attendance import AttendanceChange, find_attendance_changes, fo
 from app.watcher.checker import Watcher
 from app.watcher.config import SmtpSettings, WatcherSettings, watched_fields
 from app.watcher.links import CourseLink
-from app.watcher.notify import NotifyError, format_message, send_email, send_telegram
+from app.watcher.notify import Message, NotifyError, format_message, send_email, send_telegram
 from app.watcher.results import Change, find_changes, take_snapshot
-from app.watcher.tabs import (
-    ScoreChange,
-    WorkChange,
-    find_score_changes,
-    find_work_changes,
-    format_score_message,
-    format_work_message,
-    take_score_snapshot,
-    take_work_snapshot,
-)
+from app.watcher.tabs import ScoreChange, find_score_changes, format_score_message, take_score_snapshot
 
 FIELDS = ("final_score", "grade")
 SEMESTER = "2026 Tədris ili payiz Semestr"
@@ -43,7 +34,6 @@ SMTP = SmtpSettings(host="smtp-relay.brevo.com", port=587, username="login@examp
 FRONTEND = "https://app.example.com"
 WATCH = WatcherSettings(interval_seconds=1800, smtp=SMTP, telegram_bot_token="123:ABC", frontend_url=FRONTEND)
 SCORES_PAGE = "https://d.example.com/telebe/score_view.php"
-GRADES_LINKS = f"Open in AZTUSP: {FRONTEND}/grades\nOpen on the university site: {SCORES_PAGE}"
 
 
 def tab_url(page, idx):
@@ -113,25 +103,29 @@ def test_find_changes_ignores_unchanged_and_cleared_results():
     assert find_changes(before, take_snapshot(scores_page(row("Algorithms", "", "")), FIELDS), FIELDS) == []
 
 
-def test_format_message_names_the_course_and_the_result_and_links_to_the_grades():
-    subject, body = format_message(
-        [Change(SEMESTER, "Algorithms", "final_score", "70", "78"), Change(SEMESTER, "Algorithms", "grade", None, "B")],
-        FRONTEND,
-        SCORES_PAGE,
-    )
+def test_format_message_names_the_course_and_highlights_the_new_result():
+    message = format_message([Change(SEMESTER, "Algorithms", "final_score", "70", "78"), Change(SEMESTER, "Algorithms", "grade", None, "B")])
 
-    assert subject == "AZTUSP: result updated for Algorithms"
-    assert body == f"Course: Algorithms\nSemester: {SEMESTER}\nFinal score: 78 (was 70)\nGrade: B\n\n{GRADES_LINKS}"
+    assert message.subject == "Result updated · Algorithms"
+    assert message.html == (
+        f"<b>Result updated</b>\nAlgorithms ({SEMESTER})\nFinal score: <b><code>78</code></b>\nGrade: <b><code>B</code></b>"
+    )
+    assert message.text == f"Result updated\nAlgorithms ({SEMESTER})\nFinal score: 78\nGrade: B"
 
 
 def test_format_message_counts_courses_in_the_subject():
-    subject, body = format_message(
-        [Change(SEMESTER, "Algorithms", "grade", None, "B"), Change(SEMESTER, "Databases", "grade", None, "A")], FRONTEND, SCORES_PAGE
-    )
+    message = format_message([Change(SEMESTER, "Algorithms", "grade", None, "B"), Change(SEMESTER, "Databases", "grade", None, "A")])
 
-    assert subject == "AZTUSP: results updated for 2 courses"
-    assert "Course: Algorithms" in body and "Course: Databases" in body
-    assert body.endswith(GRADES_LINKS)
+    assert message.subject == "Results updated · 2 courses"
+    assert "Algorithms" in message.body and "Databases" in message.body
+    assert "http" not in message.body
+
+
+def test_site_text_is_escaped_so_telegram_does_not_read_it_as_markup():
+    message = format_message([Change(None, "C++ <Advanced> & more", "grade", None, "A")])
+
+    assert message.body == "C++ &lt;Advanced&gt; &amp; more\nGrade: <b><code>A</code></b>"
+    assert message.text == "Result updated\nC++ <Advanced> & more\nGrade: A"
 
 
 class FakeResponse:
@@ -151,6 +145,15 @@ def test_send_telegram_posts_the_text(monkeypatch):
     send_telegram("123:ABC", "42", "hello")
 
     assert calls == [("https://api.telegram.org/bot123:ABC/sendMessage", {"chat_id": "42", "text": "hello"})]
+
+
+def test_send_telegram_asks_for_html_parsing_when_the_text_has_highlights(monkeypatch):
+    calls = []
+    monkeypatch.setattr(notify_module.requests, "post", lambda url, json, timeout: calls.append(json) or FakeResponse(200))
+
+    send_telegram("123:ABC", "42", "<b>hi</b>", html=True)
+
+    assert calls == [{"chat_id": "42", "text": "<b>hi</b>", "parse_mode": "HTML"}]
 
 
 def test_send_telegram_errors_do_not_leak_the_token(monkeypatch):
@@ -173,6 +176,9 @@ def test_send_telegram_reports_the_rejection_reason(monkeypatch):
         send_telegram("123:ABC", "42", "x")
 
 
+sent_messages = []
+
+
 def smtp_class(calls):
     class FakeSMTP:
         def __init__(self, host, port, timeout=None, context=None):
@@ -192,6 +198,7 @@ def smtp_class(calls):
 
         def send_message(self, message):
             calls.append(("send", message["To"], message["Subject"]))
+            sent_messages.append(message)
 
     return FakeSMTP
 
@@ -200,35 +207,47 @@ def test_send_email_uses_starttls_with_certificate_checks(monkeypatch):
     calls = []
     monkeypatch.setattr(notify_module.smtplib, "SMTP", smtp_class(calls))
 
-    send_email(SMTP, "student@example.com", "subject", "body")
+    send_email(SMTP, "student@example.com", Message("subject", "Title", "body"))
 
     assert [c[0] for c in calls] == ["connect", "starttls", "login", "send"]
     assert calls[1][1].verify_mode == ssl.CERT_REQUIRED
     assert calls[2:] == [("login", "login@example.com", "smtp-key"), ("send", "student@example.com", "subject")]
 
 
+def test_an_email_has_a_plain_part_and_a_highlighted_html_part(monkeypatch):
+    sent_messages.clear()
+    monkeypatch.setattr(notify_module.smtplib, "SMTP", smtp_class([]))
+
+    send_email(SMTP, "student@example.com", format_message([Change(None, "Math & Logic", "grade", None, "A")]))
+
+    email = sent_messages[0]
+    assert email.get_body(("plain",)).get_content().strip() == "Result updated\nMath & Logic\nGrade: A"
+    html_part = email.get_body(("html",)).get_content()
+    assert "<b><code>A</code></b>" in html_part and "Math &amp; Logic" in html_part
+
+
 def test_send_email_on_port_465_connects_with_ssl(monkeypatch):
     calls = []
     monkeypatch.setattr(notify_module.smtplib, "SMTP_SSL", smtp_class(calls))
 
-    send_email(replace(SMTP, port=465), "student@example.com", "subject", "body")
+    send_email(replace(SMTP, port=465), "student@example.com", Message("subject", "Title", "body"))
 
     assert [c[0] for c in calls] == ["connect", "login", "send"]
 
 
 def test_notify_sends_to_the_channels_the_student_chose(monkeypatch):
     sent = []
-    monkeypatch.setattr(notify_module, "send_email", lambda smtp, to, subject, body: sent.append(("email", to)))
-    monkeypatch.setattr(notify_module, "send_telegram", lambda token, chat, text: sent.append(("telegram", chat)))
+    monkeypatch.setattr(notify_module, "send_email", lambda smtp, to, message: sent.append(("email", to)))
+    monkeypatch.setattr(notify_module, "send_telegram", lambda token, chat, text, html: sent.append(("telegram", chat)))
 
-    assert notify_module.notify(WATCH, "student@example.com", "42", "s", "b") is True
+    assert notify_module.notify(WATCH, "student@example.com", "42", Message("s", "t", "b")) is True
     assert sent == [("email", "student@example.com"), ("telegram", "42")]
 
 
 def test_notify_reports_a_channel_that_is_not_configured(caplog):
     settings = WatcherSettings(interval_seconds=1800, smtp=None, telegram_bot_token="123:ABC")
 
-    assert notify_module.notify(settings, "student@example.com", None, "s", "b") is False
+    assert notify_module.notify(settings, "student@example.com", None, Message("s", "t", "b")) is False
     assert "SMTP is not configured" in caplog.text
 
 
@@ -365,7 +384,8 @@ def portal(monkeypatch):
 @pytest.fixture
 def sent(monkeypatch):
     messages = []
-    monkeypatch.setattr(checker, "notify", lambda settings, email, chat, subject, body: messages.append((email, chat, subject, body)) or True)
+    # Kept as (email, chat, subject, plain text), the way the student reads it.
+    monkeypatch.setattr(checker, "notify", lambda settings, email, chat, message: messages.append((email, chat, message.subject, message.text)) or True)
     return messages
 
 
@@ -391,8 +411,8 @@ def test_a_changed_result_goes_to_that_students_channels(portal, sent):
         (
             "student@example.com",
             "42",
-            "AZTUSP: result updated for Algorithms",
-            f"Course: Algorithms\nSemester: {SEMESTER}\nFinal score: 78 (was 70)\nGrade: B (was C)\n\n{GRADES_LINKS}",
+            "Result updated · Algorithms",
+            f"Result updated\nAlgorithms ({SEMESTER})\nFinal score: 78\nGrade: B",
         )
     ]
 
@@ -418,7 +438,7 @@ def test_each_student_is_read_with_their_own_account(portal, sent):
     watcher.check_all()
 
     assert portal.logins == [("M1", "pw1"), ("M2", "pw2"), ("M1", "pw1"), ("M2", "pw2")]
-    assert [(email, subject) for email, _, subject, _ in sent] == [("two@example.com", "AZTUSP: result updated for Databases")]
+    assert [(email, subject) for email, _, subject, _ in sent] == [("two@example.com", "Result updated · Databases")]
 
 
 def test_a_rejected_password_pauses_the_student(portal, sent):
@@ -574,45 +594,26 @@ def test_marks_that_become_absent_or_present_are_the_changes():
 
 
 MATH = CourseLink("7", tab_url("lecture_attend", "7"))
-MATH_TAB = f"Open in AZTUSP: {FRONTEND}/courses/7?tab=attendance\nOpen on the university site: {tab_url('lecture_attend', '7')}"
 
 
-def test_absence_message_names_the_course_and_each_meeting_that_changed_and_links_to_the_attendance_tab():
+def test_absence_message_names_the_course_and_highlights_each_new_mark():
     changes = [AttendanceChange("Math", "2", "22.09", None, "absent", MATH), AttendanceChange("Math", "1", None, "absent", "present", MATH)]
 
-    subject, body = format_attendance_message(changes, FRONTEND)
+    message = format_attendance_message(changes)
 
-    assert subject == "AZTUSP: attendance updated for Math"
-    assert body == f"Course: Math\nSession 2 (22.09): absent\nSession 1: present (was absent)\n{MATH_TAB}"
+    assert message.subject == "Attendance updated · Math"
+    assert message.body == "Math\nSession 2, 22.09: <b><code>absent</code></b>\nSession 1: <b><code>present</code></b>"
+    assert message.text == "Attendance updated\nMath\nSession 2, 22.09: absent\nSession 1: present"
 
 
 def test_absence_message_counts_courses_in_the_subject():
     physics = CourseLink("8", tab_url("lecture_attend", "8"))
     changes = [AttendanceChange("Math", "2", None, None, "absent", MATH), AttendanceChange("Physics", "1", None, None, "absent", physics)]
 
-    subject, body = format_attendance_message(changes, FRONTEND)
+    message = format_attendance_message(changes)
 
-    assert subject == "AZTUSP: attendance updated for 2 courses"
-    assert f"{FRONTEND}/courses/8?tab=attendance" in body
-
-
-def test_present_message_for_a_meeting_with_no_earlier_mark_says_only_present():
-    changes = [AttendanceChange("Math", "4", "06.10", None, "present", MATH)]
-
-    subject, body = format_attendance_message(changes, FRONTEND)
-
-    assert subject == "AZTUSP: attendance updated for Math"
-    assert body == f"Course: Math\nSession 4 (06.10): present\n{MATH_TAB}"
-
-
-def test_absence_message_keeps_only_the_aztusp_link_for_a_snapshot_saved_before_links():
-    # A course that could not be read at the last run keeps the entry it had before the links were kept.
-    previous = [{"lec_open_idx": "7", "course": "Math", "sessions": [{"number": "1", "date": None, "mark": "present"}]}]
-    current = [{"lec_open_idx": "7", "course": "Math", "sessions": [{"number": "1", "date": None, "mark": "absent"}]}]
-
-    body = format_attendance_message(find_attendance_changes(previous, current), FRONTEND)[1]
-
-    assert body == f"Course: Math\nSession 1: absent (was present)\nOpen in AZTUSP: {FRONTEND}/courses/7?tab=attendance"
+    assert message.subject == "Attendance updated · 2 courses"
+    assert "Math" in message.body and "Physics" in message.body and "http" not in message.body
 
 
 def test_own_marks_are_read_for_each_course_and_other_students_are_ignored(campus):
@@ -673,7 +674,7 @@ def test_a_new_absence_goes_to_that_students_channels(portal, campus, sent):
     campus["M1"]["7"] = journal("Math", ("15.09", "present"), ("22.09", "absent"))
     watcher.check_all()
 
-    assert sent == [("student@example.com", "42", "AZTUSP: attendance updated for Math", f"Course: Math\nSession 2 (22.09): absent\n{MATH_TAB}")]
+    assert sent == [("student@example.com", "42", "Attendance updated · Math", "Attendance updated\nMath\nSession 2, 22.09: absent")]
 
 
 def test_a_meeting_marked_present_goes_to_that_students_channels(portal, campus, sent):
@@ -684,7 +685,7 @@ def test_a_meeting_marked_present_goes_to_that_students_channels(portal, campus,
     campus["M1"]["7"] = journal("Math", ("15.09", "present"), ("22.09", "present"))
     watcher.check_all()
 
-    assert sent == [("student@example.com", "42", "AZTUSP: attendance updated for Math", f"Course: Math\nSession 2 (22.09): present\n{MATH_TAB}")]
+    assert sent == [("student@example.com", "42", "Attendance updated · Math", "Attendance updated\nMath\nSession 2, 22.09: present")]
 
 
 def test_an_attendance_only_student_is_not_read_for_grades(portal, campus, sent):
@@ -707,7 +708,7 @@ def test_grade_and_absence_changes_are_sent_as_separate_messages(portal, campus,
     campus["M1"]["8"] = journal("Physics", ("16.09", "absent"))
     watcher.check_all()
 
-    assert [subject for _, _, subject, _ in sent] == ["AZTUSP: result updated for Algorithms", "AZTUSP: attendance updated for Physics"]
+    assert [subject for _, _, subject, _ in sent] == ["Result updated · Algorithms", "Attendance updated · Physics"]
 
 
 def test_an_unreadable_course_is_not_reported_as_its_attendance_going_or_coming_back(portal, campus, sent):
@@ -784,84 +785,9 @@ def test_watched_fields_keep_the_pair_together_and_drop_retired_names():
     assert watched_fields(("retake", "credits", "final_score")) == ["final_score", "grade"]
 
 
-def test_work_snapshot_lists_every_work_of_each_course(course_tabs):
-    course_tabs.work["M1"] = {"7": {"course": "Math", "items": [work()]}, "8": {"course": "Physics", "items": []}}
-
-    assert take_work_snapshot(SimpleNamespace(username="M1"), []) == [
-        {"lec_open_idx": "7", "course": "Math", "works": [work()], "site_url": tab_url("lecture_task", "7")},
-        {"lec_open_idx": "8", "course": "Physics", "works": [], "site_url": tab_url("lecture_task", "8")},
-    ]
-
-
-def test_new_and_changed_work_are_reported_and_unchanged_work_is_not():
-    previous = [{"lec_open_idx": "7", "course": "Math", "works": [work(id="5")]}]
-    current = [{"lec_open_idx": "7", "course": "Math", "works": [work(id="5", end="03.11.2026"), work(id="6", task_type="Report", number="2")]}]
-
-    changes = find_work_changes(previous, current)
-
-    assert [(change.changed, change.work["id"]) for change in changes] == [({"end_date": ("27.10.2026", "03.11.2026")}, "5"), (None, "6")]
-    assert find_work_changes(current, current) == []
-
-
-def test_a_work_without_an_id_is_matched_by_its_content_not_its_row_number():
-    previous = [{"lec_open_idx": "7", "course": "Math", "works": [work(id=None, number="1")]}]
-
-    renumbered = [{"lec_open_idx": "7", "course": "Math", "works": [work(id=None, number="2")]}]
-    assert find_work_changes(previous, renumbered) == []
-
-    added_above = [{"lec_open_idx": "7", "course": "Math", "works": [work("Report", id=None, number="1"), work(id=None, number="2")]}]
-    assert [change.work["task_type"] for change in find_work_changes(previous, added_above)] == ["Report"]
-
-
 def test_a_course_seen_for_the_first_time_is_recorded_not_announced():
-    known = [{"lec_open_idx": "7", "course": "Math", "works": []}]
-    current = [{"lec_open_idx": "7", "course": "Math", "works": [work()]}, {"lec_open_idx": "8", "course": "Physics", "works": [work()]}]
-
-    assert [change.course for change in find_work_changes(known, current)] == ["Math"]
-    assert find_work_changes([], current) == []
     assert find_score_changes([], [{"lec_open_idx": "7", "course": "Math", "components": [component("a", "10", "5")], "total": "5"}]) == []
     assert find_attendance_changes([], [{"lec_open_idx": "7", "course": "Math", "sessions": [{"number": "1", "date": None, "mark": "absent"}]}]) == []
-
-
-def test_a_work_message_names_each_new_and_changed_work_and_links_to_the_tasks_tab():
-    link = CourseLink("7", tab_url("lecture_task", "7"))
-    changes = [
-        WorkChange("Math", work(), None, link),
-        WorkChange("Math", work(end="03.11.2026"), {"end_date": ("27.10.2026", "03.11.2026")}, link),
-    ]
-
-    subject, body = format_work_message(changes, FRONTEND)
-
-    assert subject == "AZTUSP: individual work updated for Math"
-    assert body == (
-        "Course: Math\nNew individual work\n  Type: Sərbəst iş\n  Evaluation: 10\n  Topic: Lecture 3\n  Start: 20.10.2026\n  End: 27.10.2026\n"
-        "Changed individual work\n  End: 03.11.2026 (was 27.10.2026)\n"
-        f"Open in AZTUSP: {FRONTEND}/courses/7?tab=tasks\nOpen on the university site: {tab_url('lecture_task', '7')}"
-    )
-
-
-def test_a_seminar_is_not_called_individual_work():
-    link = CourseLink("7", tab_url("lecture_task", "7"))
-    seminar = WorkChange("Math", work("Məşğələ"), None, link)
-    individual = WorkChange("Math", work(), None, link)
-
-    subject, body = format_work_message([seminar], FRONTEND)
-    assert subject == "AZTUSP: seminar updated for Math" and "New seminar\n  Type: Məşğələ" in body and "individual" not in body
-
-    subject, body = format_work_message([individual, seminar], FRONTEND)
-    assert subject == "AZTUSP: seminar and individual work updated for Math"
-    assert "New seminar" in body and "New individual work" in body
-
-
-def test_a_course_that_cannot_be_read_keeps_its_work(course_tabs):
-    last = [{"lec_open_idx": "7", "course": "Math", "works": [work()]}]
-    course_tabs.work["M1"] = {"7": requests.ConnectionError("portal slow")}
-
-    # Course 7 keeps its last entry; course 8 has no page here, so it is read as an empty tab.
-    assert take_work_snapshot(SimpleNamespace(username="M1"), last) == [
-        last[0],
-        {"lec_open_idx": "8", "course": "Physics [M1]", "works": [], "site_url": tab_url("lecture_task", "8")},
-    ]
 
 
 def test_score_snapshot_keeps_each_component_and_the_total(course_tabs):
@@ -905,9 +831,7 @@ def test_a_score_that_was_empty_and_now_shows_zero_is_reported():
     zero = [{"lec_open_idx": "7", "course": "Math", "components": [component("Davamiyyət", None, "0")], "total": None, "site_url": link.site_url}]
 
     assert find_score_changes(empty, zero) == [ScoreChange("Math", "Davamiyyət", None, None, "0", link)]
-    assert format_score_message(find_score_changes(empty, zero), FRONTEND)[1] == (
-        f"Course: Math\nDavamiyyət: 0\nOpen in AZTUSP: {FRONTEND}/courses/7?tab=scores\nOpen on the university site: {link.site_url}"
-    )
+    assert format_score_message(find_score_changes(empty, zero)).text == "Course scores updated\nMath\nDavamiyyət: 0"
     assert find_score_changes(empty, empty) == []
 
 
@@ -919,32 +843,19 @@ def test_a_score_message_names_the_course_and_each_score_that_changed():
         ScoreChange("Math", "Total", None, "7", "9", link),
     ]
 
-    subject, body = format_score_message(changes, FRONTEND)
+    message = format_score_message(changes)
 
-    assert subject == "AZTUSP: course scores updated for Math"
-    assert body == (
-        "Course: Math\nsərbəst iş (of 10): 7 (was 5)\nMəşğələ (of 30): 12\nTotal: 9 (was 7)\n"
-        f"Open in AZTUSP: {FRONTEND}/courses/7?tab=scores\nOpen on the university site: {link.site_url}"
-    )
+    assert message.subject == "Course scores updated · Math"
+    assert message.body == "Math\nsərbəst iş: <b><code>7</code></b>/10\nMəşğələ: <b><code>12</code></b>/30\nTotal: <b><code>9</code></b>"
 
 
-def test_a_new_assessment_goes_to_that_students_channels(portal, course_tabs, sent):
-    course_tabs.work["M1"] = {"7": {"course": "Math", "items": []}, "8": {"course": "Physics", "items": []}}
-    watcher = Watcher(SETTINGS, WATCH, FakeStore([subscription(1, fields=(), assessments=True)]))
-    watcher.check_all()
+def test_a_seminar_added_by_the_teacher_is_not_announced(portal, course_tabs, sent):
+    # Only results are announced; the tasks tab is not even read, so no sign-in is needed for it.
+    course_tabs.work["M1"] = {"7": {"course": "Math", "items": [work("Məşğələ")]}}
+    Watcher(SETTINGS, WATCH, FakeStore([subscription(1, fields=(), assessments=True)])).check_all()
 
-    course_tabs.work["M1"]["7"] = {"course": "Math", "items": [work()]}
-    watcher.check_all()
-
-    assert sent == [
-        (
-            "student@example.com",
-            "42",
-            "AZTUSP: individual work updated for Math",
-            "Course: Math\nNew individual work\n  Type: Sərbəst iş\n  Evaluation: 10\n  Topic: Lecture 3\n  Start: 20.10.2026\n  End: 27.10.2026\n"
-            f"Open in AZTUSP: {FRONTEND}/courses/7?tab=tasks\nOpen on the university site: {tab_url('lecture_task', '7')}",
-        )
-    ]
+    assert portal.logins == []
+    assert sent == []
 
 
 def test_a_changed_course_score_goes_to_that_students_channels(portal, course_tabs, sent):
@@ -957,9 +868,8 @@ def test_a_changed_course_score_goes_to_that_students_channels(portal, course_ta
 
     assert [(subject, body) for _, _, subject, body in sent] == [
         (
-            "AZTUSP: course scores updated for Math",
-            "Course: Math\nsərbəst iş (of 10): 7 (was 5)\nTotal: 7 (was 5)\n"
-            f"Open in AZTUSP: {FRONTEND}/courses/7?tab=scores\nOpen on the university site: {tab_url('lecture_score', '7')}",
+            "Course scores updated · Math",
+            "Course scores updated\nMath\nsərbəst iş: 7/10\nTotal: 7",
         )
     ]
 

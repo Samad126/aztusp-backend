@@ -12,3 +12,5 @@ telethon>=1.40
 # soupsieve 3.x rejects the complex :has() selectors in app/scraping/targets.py; 2.x accepts them.
 soupsieve>=2.10,<3
 python-multipart>=0.0.9
+# Error reporting (app/observability.py); off unless SENTRY_DSN is set.
+sentry-sdk>=3,<4

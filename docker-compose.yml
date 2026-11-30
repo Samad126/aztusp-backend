@@ -24,6 +24,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://aztusp:${POSTGRES_PASSWORD:-aztusp}@db:5432/aztusp
+      LOG_DIR: /srv/logs
+    volumes:
+      - logs:/srv/logs  # api.log survives restarts and crashes
     depends_on:
       db:
         condition: service_healthy
@@ -36,6 +39,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://aztusp:${POSTGRES_PASSWORD:-aztusp}@db:5432/aztusp
+      LOG_DIR: /srv/logs
+    volumes:
+      - logs:/srv/logs  # watcher.log
     depends_on:
       db:
         condition: service_healthy
@@ -43,3 +49,4 @@ services:
 
 volumes:
   pgdata:
+  logs:

@@ -17,9 +17,10 @@ import time
 
 from ..config import Settings
 from ..db import UserStore
+from ..observability import setup as setup_logging
 from .checker import Watcher
 from .config import WatcherSettings
-from .notify import notify
+from .notify import notify, plain_message
 from .telegram import TelegramLinker
 
 
@@ -30,13 +31,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--test-telegram", metavar="CHAT_ID", help="send a test message to this Telegram chat and exit")
     args = parser.parse_args(argv)
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    setup_logging("watcher")
     log = logging.getLogger(__name__)
     settings = Settings.from_env()
     watcher_settings = WatcherSettings.from_env()
 
     if args.test_email or args.test_telegram:
-        if not notify(watcher_settings, args.test_email, args.test_telegram, "AZTUSP watcher test", "If you can read this, this channel works."):
+        if not notify(watcher_settings, args.test_email, args.test_telegram, plain_message("AZTUSP watcher test", "If you can read this, this channel works.")):
             raise SystemExit(1)
         return
 
