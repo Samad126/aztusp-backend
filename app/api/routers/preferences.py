@@ -19,8 +19,8 @@ def read_preferences(user: User = Depends(current_user), store: UserStore = Depe
 def save_preferences(body: Preferences, user: User = Depends(current_user), store: UserStore = Depends(get_store)):
     """Replace the preferences.
 
-    With `stay_signed_in` on, the API token is renewed each time it is used (it does not run out until the student signs out of that device) and the site session
-    is opened again with the **encrypted** password saved at login when it runs out, so the student does not type it again.
+    With `stay_signed_in` on, the site session is opened again with the **encrypted** password saved at login when it runs
+    out, so the student does not type it again. Sign-in itself lasts 30 days after the last use on every device either way.
     It is off by default. Signing out still ends the session; the next login keeps the setting.
     """
     store.set_preferences(user.id, body.start_page, body.stay_signed_in)

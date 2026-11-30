@@ -1,6 +1,7 @@
 """API tests. Need a Postgres: set TEST_DATABASE_URL, otherwise they are skipped."""
 
 import os
+from datetime import datetime, timedelta, timezone
 from dataclasses import replace
 
 import pytest
@@ -9,6 +10,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from app.api import deps
+from app.api.tokens import decode_access
 from app.config import Settings
 from app.db import UserStore
 from app.main import app
@@ -74,12 +76,13 @@ def client(store, monkeypatch):
             ],
         },
     )
-    yield TestClient(app)
+    # HTTPS, so the Secure refresh token cookie is kept and sent back like a browser does.
+    yield TestClient(app, base_url="https://testserver")
     app.dependency_overrides.clear()
 
 
 def login(client) -> dict:
-    token = client.post("/api/v1/auth/login", json={"username": "u1", "password": "good"}).json()["token"]
+    token = client.post("/api/v1/auth/login", json={"username": "u1", "password": "good"}).json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -239,7 +242,7 @@ NOTIFICATIONS = {"email": "student@example.com", "grades": True}
 
 
 def user_of(store, headers):
-    return store.get_by_token(headers["Authorization"].removeprefix("Bearer "))
+    return store.get_by_session(*decode_access(SETTINGS, headers["Authorization"].removeprefix("Bearer ")))
 
 
 def test_notifications_are_off_until_turned_on(client):
@@ -492,15 +495,15 @@ def test_turning_notifications_off_keeps_the_saved_password(client, store):
     assert store.saved_password(user_of(store, headers).id) == "good"
 
 
-def test_a_token_lasts_one_day(client, store):
+def test_a_device_stays_signed_in_thirty_days(client, store):
     login(client)
 
     with store._connect() as db:
         (days_left,) = db.execute("SELECT EXTRACT(EPOCH FROM (expires_at - now())) / 86400 FROM sessions").fetchone()
-    assert 0.99 < float(days_left) <= 1
+    assert 29.99 < float(days_left) <= 30
 
 
-def test_a_token_stops_working_when_it_expires(client, store):
+def test_an_access_token_stops_working_when_its_session_expires(client, store):
     headers = login(client)
     assert client.get("/api/v1/me/notifications", headers=headers).status_code == 404  # signed in; notifications are just off
 
@@ -629,47 +632,17 @@ def test_preferences_need_a_token(client):
     assert client.get("/api/v1/me/preferences").status_code == 401
 
 
-def test_staying_signed_in_lengthens_the_token_and_turning_it_off_shortens_it(client, store):
+def test_the_stay_signed_in_switch_does_not_change_how_long_devices_stay_signed_in(client, store):
     headers = login(client)
     days = "SELECT EXTRACT(EPOCH FROM (expires_at - now())) / 86400 FROM sessions"
 
     client.put("/api/v1/me/preferences", json={"start_page": "home", "stay_signed_in": True}, headers=headers)
     with store._connect() as db:
-        assert float(db.execute(days).fetchone()[0]) > 1400
+        assert 29.9 < float(db.execute(days).fetchone()[0]) <= 30
 
     client.put("/api/v1/me/preferences", json={"start_page": "home", "stay_signed_in": False}, headers=headers)
     with store._connect() as db:
-        assert float(db.execute(days).fetchone()[0]) <= 1
-
-
-def test_a_new_login_keeps_the_long_token_for_students_who_stay_signed_in(client, store):
-    headers = login(client)
-    client.put("/api/v1/me/preferences", json={"start_page": "home", "stay_signed_in": True}, headers=headers)
-    login(client)
-    with store._connect() as db:
-        (days_left,) = db.execute("SELECT EXTRACT(EPOCH FROM (expires_at - now())) / 86400 FROM sessions").fetchone()
-    assert float(days_left) > 1400
-
-
-def test_using_the_token_renews_it_for_students_who_stay_signed_in(client, store):
-    headers = login(client)
-    client.put("/api/v1/me/preferences", json={"start_page": "home", "stay_signed_in": True}, headers=headers)
-    with store._connect() as db:
-        db.execute("UPDATE sessions SET expires_at = now() + interval '2 days'")
-    assert client.get("/api/v1/me/preferences", headers=headers).status_code == 200
-    with store._connect() as db:
-        (days_left,) = db.execute("SELECT EXTRACT(EPOCH FROM (expires_at - now())) / 86400 FROM sessions").fetchone()
-    assert float(days_left) > 1400
-
-
-def test_a_token_is_not_renewed_when_staying_signed_in_is_off(client, store):
-    headers = login(client)
-    with store._connect() as db:
-        db.execute("UPDATE sessions SET expires_at = now() + interval '2 hours'")
-    client.get("/api/v1/me/preferences", headers=headers)
-    with store._connect() as db:
-        (days_left,) = db.execute("SELECT EXTRACT(EPOCH FROM (expires_at - now())) / 86400 FROM sessions").fetchone()
-    assert float(days_left) < 1
+        assert 29.9 < float(db.execute(days).fetchone()[0]) <= 30
 
 
 def test_logging_in_on_another_device_keeps_the_first_one_signed_in(client):
@@ -715,10 +688,166 @@ def test_the_oldest_devices_beyond_the_limit_are_signed_out(client):
     assert client.get("/api/v1/me/preferences", headers=tokens[-1]).status_code == 200
 
 
-def test_turning_stay_signed_in_on_lengthens_every_device(client, store):
-    first = login(client)
+# Access tokens (JWT) and the rotating refresh token cookie.
+
+REFRESH = {"X-Requested-With": "aztusp"}
+
+
+def refresh_cookie_of(response) -> str:
+    return response.cookies.get("aztusp_refresh")
+
+
+def test_login_returns_a_short_access_token_and_sets_an_httponly_refresh_cookie(client):
+    response = client.post("/api/v1/auth/login", json={"username": "u1", "password": "good"})
+    body = response.json()
+    assert body["token_type"] == "bearer" and body["expires_in"] == 15 * 60
+    assert "refresh" not in str(body).lower()  # the refresh token is never readable by page scripts
+    cookie = response.headers["set-cookie"].lower()
+    assert "aztusp_refresh=" in cookie
+    for part in ("httponly", "secure", "samesite=strict", "path=/api/v1/auth", f"max-age={30 * 24 * 3600}"):
+        assert part in cookie
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_refresh_swaps_the_cookie_and_returns_a_working_access_token(client):
+    first = client.post("/api/v1/auth/login", json={"username": "u1", "password": "good"})
+    response = client.post("/api/v1/auth/refresh", headers=REFRESH)
+    assert response.status_code == 200
+    assert refresh_cookie_of(response) not in (None, refresh_cookie_of(first))
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    assert client.get("/api/v1/me/preferences", headers=headers).status_code == 200
+
+
+def test_refresh_restarts_the_thirty_days(client, store):
     login(client)
-    client.put("/api/v1/me/preferences", json={"start_page": "home", "stay_signed_in": True}, headers=first)
     with store._connect() as db:
-        (shortest,) = db.execute("SELECT MIN(EXTRACT(EPOCH FROM (expires_at - now())) / 86400) FROM sessions").fetchone()
-    assert float(shortest) > 1400
+        db.execute("UPDATE sessions SET expires_at = now() + interval '2 days'")
+    assert client.post("/api/v1/auth/refresh", headers=REFRESH).status_code == 200
+    with store._connect() as db:
+        (days_left,) = db.execute("SELECT EXTRACT(EPOCH FROM (expires_at - now())) / 86400 FROM sessions").fetchone()
+    assert float(days_left) > 29.9
+
+
+def test_refresh_needs_the_header_and_the_cookie(client):
+    assert client.post("/api/v1/auth/refresh", headers=REFRESH).status_code == 401
+    login(client)
+    assert client.post("/api/v1/auth/refresh").status_code == 403
+
+
+def test_an_expired_refresh_token_is_refused_and_the_cookie_cleared(client, store):
+    login(client)
+    with store._connect() as db:
+        db.execute("UPDATE sessions SET expires_at = now() - interval '1 minute'")
+    response = client.post("/api/v1/auth/refresh", headers=REFRESH)
+    assert response.status_code == 401
+    assert 'aztusp_refresh=""' in response.headers["set-cookie"] or "max-age=0" in response.headers["set-cookie"].lower()
+
+
+def post_refresh_with(client, token):
+    client.cookies.clear()
+    return client.post("/api/v1/auth/refresh", headers={**REFRESH, "Cookie": f"aztusp_refresh={token}"})
+
+
+def test_a_replaced_refresh_token_still_works_right_after_for_a_second_tab(client):
+    old = refresh_cookie_of(client.post("/api/v1/auth/login", json={"username": "u1", "password": "good"}))
+    assert client.post("/api/v1/auth/refresh", headers=REFRESH).status_code == 200
+    assert post_refresh_with(client, old).status_code == 200
+
+
+def test_a_replaced_refresh_token_used_later_ends_the_device_session(client, store):
+    response = client.post("/api/v1/auth/login", json={"username": "u1", "password": "good"})
+    old = refresh_cookie_of(response)
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    current = refresh_cookie_of(client.post("/api/v1/auth/refresh", headers=REFRESH))
+    with store._connect() as db:
+        db.execute("UPDATE sessions SET rotated_at = now() - interval '5 minutes'")
+
+    assert post_refresh_with(client, old).status_code == 401
+    # Both the thief and the student are signed out: the stolen copy cannot be told apart from the real one.
+    assert post_refresh_with(client, current).status_code == 401
+    assert client.get("/api/v1/me/preferences", headers=headers).status_code == 401
+
+
+def forged(claims_change: dict, key: bytes | None = None, algorithm: str = "HS256", session=None) -> dict:
+    import jwt
+
+    from app.api import tokens
+
+    now = datetime.now(timezone.utc)
+    claims = {
+        "sub": str(session[0]),
+        "sid": str(session[1]),
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+        "iss": tokens.ISSUER,
+        "aud": tokens.AUDIENCE,
+        "typ": "access",
+        **claims_change,
+    }
+    token = jwt.encode(claims, key if key is not None else SETTINGS.jwt_key, algorithm=algorithm)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.parametrize(
+    ("change", "key", "algorithm"),
+    [
+        ({"exp": datetime.now(timezone.utc) - timedelta(minutes=5)}, None, "HS256"),
+        ({}, b"another-key-another-key-another-key", "HS256"),
+        ({}, "", "none"),
+        ({"aud": "someone-else"}, None, "HS256"),
+        ({"iss": "someone-else"}, None, "HS256"),
+        ({"typ": "refresh"}, None, "HS256"),
+    ],
+    ids=["expired", "wrong-key", "alg-none", "wrong-audience", "wrong-issuer", "wrong-type"],
+)
+def test_bad_access_tokens_are_refused_with_invalid_token(client, change, key, algorithm):
+    headers = login(client)
+    session = decode_access(SETTINGS, headers["Authorization"].removeprefix("Bearer "))
+    assert client.get("/api/v1/me/preferences", headers=forged({}, session=session)).status_code == 200
+
+    response = client.get("/api/v1/me/preferences", headers=forged(change, key, algorithm, session=session))
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == 'Bearer error="invalid_token"'
+
+
+def test_a_tampered_access_token_is_refused(client):
+    token = login(client)["Authorization"].removeprefix("Bearer ")
+    header, payload, signature = token.split(".")
+    tampered = f"{header}.{payload}.{signature[:-2]}{'AA' if signature[-2:] != 'AA' else 'BB'}"
+    assert client.get("/api/v1/me/preferences", headers={"Authorization": f"Bearer {tampered}"}).status_code == 401
+
+
+def test_an_expired_site_session_is_a_401_without_invalid_token(client, monkeypatch):
+    headers = login(client)
+
+    def site_session_expired(self, target):
+        raise LoginError("site session expired")
+
+    monkeypatch.setattr(SiteScraper, "scrape", site_session_expired)
+    response = client.get("/api/v1/me/profile", headers=headers)
+    assert response.status_code == 401
+    assert "www-authenticate" not in response.headers
+
+
+def test_logout_ends_the_access_token_at_once_and_clears_the_refresh_cookie(client):
+    headers = login(client)
+    response = client.post("/api/v1/auth/logout", headers=headers)
+    assert response.status_code == 200
+    assert "aztusp_refresh=" in response.headers["set-cookie"]
+
+    assert client.get("/api/v1/me/preferences", headers=headers).status_code == 401
+    assert client.post("/api/v1/auth/refresh", headers=REFRESH).status_code == 401
+
+
+def test_cors_lets_the_site_send_the_refresh_cookie(client):
+    response = client.options(
+        "/api/v1/auth/refresh",
+        headers={
+            "Origin": "https://aztu.alakbaroff.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-requested-with",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-credentials"] == "true"
+    assert response.headers["access-control-allow-origin"] == "https://aztu.alakbaroff.com"

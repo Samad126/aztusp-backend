@@ -12,12 +12,13 @@ from psycopg.types.json import Jsonb
 log = logging.getLogger(__name__)
 
 LINK_CODE_MINUTES = 15
-TOKEN_DAYS = 1
-# Students who turned on "stay signed in" keep their token for this long (four years, the length of a bachelor degree, renewed on use: in practice it never
-# runs out until they sign out of the device), and the service signs in
-# to the site again by itself when the site session runs out.
-STAY_SIGNED_IN_DAYS = 1461
-# A student can be signed in on several devices at once, each with its own token. The oldest ones go beyond this.
+# A device stays signed in this long after its last refresh. Each refresh swaps the refresh token for a new one and starts
+# the 30 days again, so a student who uses the app keeps signed in; one who does not logs in again.
+REFRESH_DAYS = 30
+# A refresh token that was already swapped still works this long, for two tabs refreshing at once or an answer lost on
+# the way. Used later than that, it can only be a copy (stolen), so the whole device session is ended.
+REUSE_GRACE_SECONDS = 60
+# A student can be signed in on several devices at once, each with its own session. The oldest ones go beyond this.
 MAX_SESSIONS = 10
 START_PAGES = ("home", "courses", "schedule", "grades", "attendance", "notices")
 
@@ -58,6 +59,22 @@ SCHEMA = (
         ON CONFLICT DO NOTHING
     """,
     "UPDATE users SET token_hash = NULL, token_expires_at = NULL WHERE token_hash IS NOT NULL",
+    # Sessions now hold a rotating refresh token (kept in an httpOnly cookie) instead of the API token itself. Tokens
+    # from before cannot become cookies, so those sessions are ended once, the first time this runs; students log in
+    # again. `prev_token_hash` is the token the last refresh replaced, to spot a reused (stolen) one.
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns WHERE table_name = 'sessions' AND column_name = 'prev_token_hash'
+        ) THEN
+            DELETE FROM sessions;
+            ALTER TABLE sessions ADD COLUMN prev_token_hash TEXT UNIQUE;
+            ALTER TABLE sessions ADD COLUMN rotated_at TIMESTAMPTZ;
+        END IF;
+    END
+    $$
+    """,
     # Settings of the student that follow them to every device. Both are off/home until the student changes them.
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS start_page TEXT NOT NULL DEFAULT 'home'",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS stay_signed_in BOOLEAN NOT NULL DEFAULT FALSE",
@@ -198,8 +215,17 @@ class User:
     id: int
     site_username: str
     cookies: str | None  # decrypted JSON, None if absent or unreadable
-    stay_signed_in: bool = False  # the token is renewed on use and the site session is re-opened with the saved password
-    session_id: int | None = None  # the signed-in device (token) this user object was found by
+    stay_signed_in: bool = False  # the site session is re-opened with the saved password when it runs out
+    session_id: int | None = None  # the signed-in device this user object was found by
+
+
+@dataclass(frozen=True)
+class Login:
+    """A signed-in device: its session, and the refresh token for it (shown once, only its hash is stored)."""
+
+    user_id: int
+    session_id: int
+    refresh_token: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -234,7 +260,7 @@ def _hash(token: str) -> str:
 
 
 class UserStore:
-    """Users, their API tokens (stored hashed, with an expiry), their site session cookies and site password (both stored encrypted),
+    """Users, their signed-in devices (sessions, with the refresh token stored hashed and an expiry), their site session cookies and site password (both stored encrypted),
     the change notifications of students who turned them on, their Telegram chats, and their profile photos."""
 
     def __init__(self, database_url: str, secret_key: str):
@@ -260,28 +286,28 @@ class UserStore:
         # `with` commits (or rolls back) and closes the connection.
         return psycopg.connect(self.database_url)
 
-    def upsert_login(self, site_username: str, cookies: str, password: str) -> str:
-        """Create or update the user after a successful site login; returns a fresh API token for this device.
+    def upsert_login(self, site_username: str, cookies: str, password: str) -> Login:
+        """Create or update the user after a successful site login; returns a new session for this device.
 
-        Other devices stay signed in: each login adds a token. The token lasts TOKEN_DAYS, or STAY_SIGNED_IN_DAYS for a
-        student who stays signed in. The password is kept encrypted, so change notifications can sign in later without
-        asking for it again.
+        Other devices stay signed in: each login adds a session, which lasts REFRESH_DAYS. The password is kept
+        encrypted, so change notifications can sign in later without asking for it again.
         """
         token = secrets.token_urlsafe(32)
         encrypted_cookies = self.fernet.encrypt(cookies.encode())
         encrypted_password = self.fernet.encrypt(password.encode())
         with self._connect() as db:
-            user_id, stay = db.execute(
+            (user_id,) = db.execute(
                 "INSERT INTO users (site_username, cookies_enc, password_enc) VALUES (%s, %s, %s) "
                 "ON CONFLICT(site_username) DO UPDATE SET cookies_enc = excluded.cookies_enc, "
-                "password_enc = excluded.password_enc RETURNING id, stay_signed_in",
+                "password_enc = excluded.password_enc RETURNING id",
                 (site_username, encrypted_cookies, encrypted_password),
             ).fetchone()
-            db.execute(
-                "INSERT INTO sessions (user_id, token_hash, expires_at) VALUES (%s, %s, now() + make_interval(days => %s))",
-                (user_id, _hash(token), STAY_SIGNED_IN_DAYS if stay else TOKEN_DAYS),
-            )
-            # Expired tokens, and the oldest ones beyond the limit, are dropped here so the table does not grow.
+            (session_id,) = db.execute(
+                "INSERT INTO sessions (user_id, token_hash, expires_at) VALUES (%s, %s, now() + make_interval(days => %s)) "
+                "RETURNING id",
+                (user_id, _hash(token), REFRESH_DAYS),
+            ).fetchone()
+            # Expired sessions, and the oldest ones beyond the limit, are dropped here so the table does not grow.
             db.execute("DELETE FROM sessions WHERE user_id = %s AND expires_at <= now()", (user_id,))
             db.execute(
                 "DELETE FROM sessions WHERE user_id = %s AND id NOT IN "
@@ -293,29 +319,45 @@ class UserStore:
                 "UPDATE notification_settings SET status = 'ok', last_checked_at = NULL, updated_at = now() WHERE user_id = %s",
                 (user_id,),
             )
-        return token
+        return Login(user_id, session_id, token)
 
-    def get_by_token(self, token: str) -> User | None:
-        """The user a token belongs to, or None if the token is unknown or has expired.
+    def rotate_refresh(self, token: str) -> Login | None:
+        """Swap a refresh token for a new one; the device stays signed in REFRESH_DAYS from now.
 
-        A student who stays signed in gets the token renewed, so it only expires after STAY_SIGNED_IN_DAYS of not using the app.
+        None when the token is unknown or expired. A token that was already swapped is accepted again within
+        REUSE_GRACE_SECONDS; after that it can only be a stolen copy, so the device session is ended for both holders.
         """
+        old = _hash(token)
+        new = secrets.token_urlsafe(32)
         with self._connect() as db:
             row = db.execute(
-                "SELECT u.id, u.site_username, u.cookies_enc, u.stay_signed_in, s.id FROM sessions s "
-                "JOIN users u ON u.id = s.user_id WHERE s.token_hash = %s AND s.expires_at > now()",
-                (_hash(token),),
+                "SELECT id, user_id, token_hash = %s, rotated_at > now() - make_interval(secs => %s) FROM sessions "
+                "WHERE (token_hash = %s OR prev_token_hash = %s) AND expires_at > now() FOR UPDATE",
+                (old, REUSE_GRACE_SECONDS, old, old),
             ).fetchone()
             if row is None:
                 return None
-            if row[3]:
-                # Only written when a day or more has passed, so a busy page does not write on every request.
-                db.execute(
-                    "UPDATE sessions SET expires_at = now() + make_interval(days => %s) "
-                    "WHERE id = %s AND expires_at < now() + make_interval(days => %s)",
-                    (STAY_SIGNED_IN_DAYS, row[4], STAY_SIGNED_IN_DAYS - 1),
-                )
-        return self._user(row)
+            session_id, user_id, current, recent = row
+            if not current and not recent:
+                db.execute("DELETE FROM sessions WHERE id = %s", (session_id,))
+                log.warning("A replaced refresh token of user %s was used again; session %s ended", user_id, session_id)
+                return None
+            db.execute(
+                "UPDATE sessions SET prev_token_hash = token_hash, token_hash = %s, rotated_at = now(), "
+                "expires_at = now() + make_interval(days => %s) WHERE id = %s",
+                (_hash(new), REFRESH_DAYS, session_id),
+            )
+        return Login(user_id, session_id, new)
+
+    def get_by_session(self, user_id: int, session_id: int) -> User | None:
+        """The user of a signed-in device, or None once the device logged out, was signed out or its session expired."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT u.id, u.site_username, u.cookies_enc, u.stay_signed_in, s.id FROM sessions s "
+                "JOIN users u ON u.id = s.user_id WHERE s.id = %s AND s.user_id = %s AND s.expires_at > now()",
+                (session_id, user_id),
+            ).fetchone()
+        return self._user(row) if row else None
 
     def _user(self, row: tuple) -> User:
         """A user from (id, site_username, cookies_enc, stay_signed_in, session id), with the cookies decrypted."""
@@ -341,7 +383,7 @@ class UserStore:
         return row is not None
 
     def end_session(self, user: User) -> None:
-        """Log out of this device: its token stops working. When it was the last device, the site session cookies are
+        """Log out of this device: its access and refresh tokens stop working. When it was the last device, the site session cookies are
         dropped too. Everything else stays, so change notifications, the saved password, the Telegram link and the profile
         photo keep working, and the other devices stay signed in."""
         with self._connect() as db:
@@ -361,22 +403,12 @@ class UserStore:
         return (start_page if start_page in START_PAGES else "home", stay)
 
     def set_preferences(self, user_id: int, start_page: str, stay_signed_in: bool) -> None:
-        """Save the preferences. The token lifetime of every device follows the switch at once: turning it on gives the
-        long lifetime, turning it off puts the tokens back to the normal one (the site session itself is not touched)."""
+        """Save the preferences. Signed-in devices are not touched: every device stays signed in REFRESH_DAYS after its
+        last refresh, whatever the switch says."""
         with self._connect() as db:
             db.execute(
                 "UPDATE users SET start_page = %s, stay_signed_in = %s WHERE id = %s", (start_page, stay_signed_in, user_id)
             )
-            if stay_signed_in:
-                db.execute(
-                    "UPDATE sessions SET expires_at = now() + make_interval(days => %s) WHERE user_id = %s AND expires_at > now()",
-                    (STAY_SIGNED_IN_DAYS, user_id),
-                )
-            else:
-                db.execute(
-                    "UPDATE sessions SET expires_at = LEAST(expires_at, now() + make_interval(days => %s)) WHERE user_id = %s",
-                    (TOKEN_DAYS, user_id),
-                )
 
     def save_password(self, user_id: int, password: str) -> None:
         """Replace the saved password after a site password change. Clears a wrong-password status, so the watcher signs

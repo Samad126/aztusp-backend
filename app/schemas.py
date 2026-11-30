@@ -18,9 +18,12 @@ class Credentials(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    token: str = Field(
-        description="API token. Send it as `Authorization: Bearer <token>`. Shown only once. It expires after 1 day, then log in again."
+    access_token: str = Field(
+        description="Access token (a signed JWT). Send it as `Authorization: Bearer <access_token>`. It lasts `expires_in` "
+        "seconds; then `POST /auth/refresh` gives a new one. The refresh token is set as an httpOnly cookie, never in this body."
     )
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int = Field(description="Seconds until the access token expires.", examples=[900])
 
 
 class OkResponse(BaseModel):
@@ -33,7 +36,7 @@ class Preferences(BaseModel):
     )
     stay_signed_in: bool = Field(
         default=False,
-        description="Keep the student signed in: the token is renewed while the app is used, and the site session is opened again with the saved password when it runs out.",
+        description="Open the site session again with the saved password when it runs out, so the student does not type it again. Every device stays signed in 30 days after its last use either way.",
     )
 
 

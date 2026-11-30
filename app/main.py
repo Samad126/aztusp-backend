@@ -20,13 +20,13 @@ site password, and set a profile photo. Students can also get a Telegram or emai
 
 ## How to use
 
-1. `POST /auth/login` with your site username and password. The response contains an API **token**, which lasts 1 day.
-2. Click **Authorize** (top right) and paste the token, or send `Authorization: Bearer <token>`.
+1. `POST /auth/login` with your site username and password. The response contains an **access_token** (a signed JWT), which lasts 15 minutes, and sets a refresh token cookie that lasts 30 days.
+2. Click **Authorize** (top right) and paste the access token, or send `Authorization: Bearer <access_token>`. When it expires (`401` with `WWW-Authenticate: Bearer error="invalid_token"`), `POST /auth/refresh` with the cookie and the header `X-Requested-With: aztusp` returns a new one.
 3. Call any endpoint under *My data* and *Courses*. Data is read from the university site on every request, so calls can take a few seconds.
 4. For result messages: `POST /me/telegram/link` and open the link in Telegram, then `PUT /me/notifications` with the fields to watch. Your login password is saved and used for the checks, and an email is optional once Telegram is connected. See *Notifications*.
 5. To change the site password: `POST /me/password` with `password`, `confirm_password` and optionally `current_password` (else the saved one is used). `changed` is `true` when the site then signs in with the new password; otherwise `messages` has the site's answer. After a change, the saved password is updated too, so notifications keep working.
 6. To set a profile photo: `PUT /me/photo` with the image file as the request body (JPEG, PNG or WebP, 10 MB at most). `GET /me/photo` returns it and `DELETE /me/photo` removes it. The photo is kept in this service, not on the university site.
-7. To sign out: `POST /auth/logout`. It ends this device's login, so its token stops working; other devices stay signed in. When it was the last device it also signs out of the university site. Your saved data is kept, so change notifications keep running.
+7. To sign out: `POST /auth/logout`. It ends this device's login, so its access and refresh tokens stop working; other devices stay signed in. When it was the last device it also signs out of the university site. Your saved data is kept, so change notifications keep running.
 
 ## Privacy
 
@@ -34,12 +34,12 @@ site password, and set a profile photo. Students can also get a Telegram or emai
 * Your email, watched fields, last results and Telegram chat are kept only while notifications are on. Turning them off deletes the email and results (the Telegram link stays until you disconnect it). Logging out does not change them.
 * Only the resulting site session cookies are kept, **encrypted** in the database. Logging out of the last device also signs out of the university dashboard and SSO, and drops those cookies.
 * Your profile photo is kept until you replace or delete it. Logging out keeps it.
-* Your API token is stored as a SHA-256 hash, so it cannot be recovered. It expires after 1 day. Each login issues a token for that device (up to 10 devices); signing in on another device does not sign this one out. With `stay_signed_in` on (`PUT /me/preferences`, off by default) it is renewed on use instead, and the site session is reopened with the saved password when it runs out.
+* Access tokens are signed JWTs that last 15 minutes and are checked against the device's session on every request, so logging out ends them at once. The refresh token lives only in an httpOnly cookie and is stored as a SHA-256 hash, so it cannot be recovered. Each refresh replaces it, and the device stays signed in 30 days after its last refresh; a replaced refresh token used again ends that device's session. Each login adds a session for that device (up to 10 devices); signing in on another device does not sign this one out. With `stay_signed_in` on (`PUT /me/preferences`, off by default) the site session is reopened with the saved password when it runs out.
 * If the site session expires, data endpoints answer `401` and you need to log in again.
 """
 
 TAGS = [
-    {"name": "Auth", "description": "Sign in with a site account and manage the API token."},
+    {"name": "Auth", "description": "Sign in with a site account, refresh the access token and sign out."},
     {"name": "My data", "description": "Your pages on the university site as JSON, scraped live on each request, and your profile photo."},
     {"name": "Courses", "description": "Courses linked from the dashboard and their lecture plans."},
     {
@@ -80,8 +80,11 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     # sentry-trace and baggage link a frontend error to the backend error of the same request.
-    allow_headers=["Authorization", "Content-Type", "sentry-trace", "baggage"],
-    expose_headers=["Content-Disposition"],
+    # X-Requested-With is required by POST /auth/refresh. Credentials let the browser send the refresh token cookie.
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With", "sentry-trace", "baggage"],
+    allow_credentials=True,
+    # WWW-Authenticate tells the frontend that a 401 is an expired access token (refresh) and not a site session.
+    expose_headers=["Content-Disposition", "WWW-Authenticate"],
 )
 
 # Health stays unversioned: Docker, CI and the reverse proxy probe it.

@@ -893,9 +893,14 @@ def store():
     return store
 
 
+def signed_in(store, username, cookies, password):
+    login = store.upsert_login(username, cookies, password)
+    return store.get_by_session(login.user_id, login.session_id)
+
+
 @needs_database
 def test_notification_settings_round_trip_and_the_password_is_encrypted(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "site-pass"))
+    user = signed_in(store, "M1", "{}", "site-pass")
 
     store.set_notifications(user.id, Notifications("student@example.com", ["grade"]))
 
@@ -915,7 +920,7 @@ def test_notification_settings_round_trip_and_the_password_is_encrypted(store):
 
 @needs_database
 def test_a_connected_telegram_chat_is_used_for_notifications(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "site-pass"))
+    user = signed_in(store, "M1", "{}", "site-pass")
     store.set_notifications(user.id, Notifications(None, ["grade"]))
 
     store.set_telegram_chat(user.id, "42")
@@ -927,7 +932,7 @@ def test_a_connected_telegram_chat_is_used_for_notifications(store):
 
 @needs_database
 def test_link_codes_work_once_and_expire(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "site-pass"))
+    user = signed_in(store, "M1", "{}", "site-pass")
 
     code, _ = store.create_link_code(user.id)
     assert store.redeem_link_code(code) == user.id
@@ -941,8 +946,8 @@ def test_link_codes_work_once_and_expire(store):
 
 @needs_database
 def test_a_chat_belongs_to_one_account_at_a_time(store):
-    first = store.get_by_token(store.upsert_login("M1", "{}", "site-pass"))
-    second = store.get_by_token(store.upsert_login("M2", "{}", "site-pass"))
+    first = signed_in(store, "M1", "{}", "site-pass")
+    second = signed_in(store, "M2", "{}", "site-pass")
 
     store.set_telegram_chat(first.id, "42")
     store.set_telegram_chat(second.id, "42")
@@ -953,7 +958,7 @@ def test_a_chat_belongs_to_one_account_at_a_time(store):
 
 @needs_database
 def test_a_wrong_password_status_clears_when_settings_are_saved_again(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "old-pass"))
+    user = signed_in(store, "M1", "{}", "old-pass")
     store.set_notifications(user.id, Notifications("student@example.com", ["grade"]))
 
     store.record_check(user.id, "wrong_password")
@@ -965,7 +970,7 @@ def test_a_wrong_password_status_clears_when_settings_are_saved_again(store):
 
 @needs_database
 def test_a_new_saved_password_clears_a_wrong_password_status(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "old-pass"))
+    user = signed_in(store, "M1", "{}", "old-pass")
     store.set_notifications(user.id, Notifications("student@example.com", ["grade"]))
     store.record_check(user.id, "wrong_password")
 
@@ -978,7 +983,7 @@ def test_a_new_saved_password_clears_a_wrong_password_status(store):
 
 @needs_database
 def test_turning_notifications_off_keeps_the_password_and_deletes_the_results(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "site-pass"))
+    user = signed_in(store, "M1", "{}", "site-pass")
     store.set_notifications(user.id, Notifications("student@example.com", ["grade"]))
     store.save_snapshot(user.id, {"fields": ["grade"], "courses": []})
 
@@ -993,7 +998,7 @@ def test_turning_notifications_off_keeps_the_password_and_deletes_the_results(st
 @needs_database
 @needs_database
 def test_course_watches_are_saved_and_turning_one_off_forgets_only_its_results(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "site-pass"))
+    user = signed_in(store, "M1", "{}", "site-pass")
     everything = Notifications("student@example.com", ["grade"], absent=True, present=True, assessments=True, course_scores=True)
     store.set_notifications(user.id, everything)
     for watch in ("attendance", "work", "scores"):
@@ -1020,7 +1025,7 @@ def test_course_watches_are_saved_and_turning_one_off_forgets_only_its_results(s
 
 @needs_database
 def test_absence_snapshots_from_the_old_table_move_to_course_snapshots(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "site-pass"))
+    user = signed_in(store, "M1", "{}", "site-pass")
     with store._connect() as db:
         # The table the previous version kept absence marks in.
         db.execute("CREATE TABLE absence_snapshots (user_id BIGINT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
@@ -1035,7 +1040,7 @@ def test_absence_snapshots_from_the_old_table_move_to_course_snapshots(store):
 
 @needs_database
 def test_the_absences_setting_and_snapshots_keep_their_values_under_the_attendance_name(store):
-    user = store.get_by_token(store.upsert_login("M1", "{}", "site-pass"))
+    user = signed_in(store, "M1", "{}", "site-pass")
     store.set_notifications(user.id, Notifications("student@example.com", ["grade"], absent=True, present=True))
     store.save_course_snapshot(user.id, "attendance", {"courses": [{"lec_open_idx": "7"}]})
     with store._connect() as db:
@@ -1057,7 +1062,7 @@ def test_the_absences_setting_and_snapshots_keep_their_values_under_the_attendan
 @needs_database
 def test_an_old_notification_password_moves_to_the_user_on_start(store):
     """Databases from before the login password was stored kept the password per notification setting."""
-    user = store.get_by_token(store.upsert_login("M1", "{}", "unused"))
+    user = signed_in(store, "M1", "{}", "unused")
     with store._connect() as db:
         db.execute("ALTER TABLE notification_settings ADD COLUMN password_enc BYTEA")
         db.execute("UPDATE users SET password_enc = NULL")
@@ -1077,13 +1082,14 @@ def test_an_old_notification_password_moves_to_the_user_on_start(store):
 
 @needs_database
 def test_an_expired_token_leaves_the_saved_password_for_the_watcher(store):
-    token = store.upsert_login("M1", "{}", "site-pass")
-    user = store.get_by_token(token)
+    login = store.upsert_login("M1", "{}", "site-pass")
+    user = store.get_by_session(login.user_id, login.session_id)
     store.set_notifications(user.id, Notifications("student@example.com", ["grade"]))
     with store._connect() as db:
         db.execute("UPDATE sessions SET expires_at = now() - interval '1 minute'")
 
-    assert store.get_by_token(token) is None
+    assert store.get_by_session(login.user_id, login.session_id) is None
+    assert store.rotate_refresh(login.refresh_token) is None
     [subscription] = store.subscribers()
     assert subscription.password == "site-pass"
 

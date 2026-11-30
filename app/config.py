@@ -1,7 +1,10 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import lru_cache
 from urllib.parse import urlparse
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -20,6 +23,14 @@ class Settings:
     dashboard_url: str
     timeout: float
     telegram_bot_username: str | None = None
+    # Signs the API access tokens (JWT). Unset, a key of its own is derived from secret_key (see jwt_key).
+    jwt_secret: str | None = field(default=None, repr=False)
+    # The refresh token cookie is Secure (sent over HTTPS only). Turn off only for a local backend on plain HTTP.
+    cookie_secure: bool = True
+
+    @property
+    def jwt_key(self) -> bytes:
+        return _jwt_key(self.jwt_secret or "", self.secret_key)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -37,7 +48,11 @@ class Settings:
             dashboard_url=required("DASHBOARD_URL"),
             timeout=float(os.getenv("REQUEST_TIMEOUT", "20")),
             telegram_bot_username=os.getenv("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@") or None,
+            jwt_secret=os.getenv("JWT_SECRET", "").strip() or None,
+            cookie_secure=os.getenv("REFRESH_COOKIE_SECURE", "true").strip().lower() not in ("0", "false", "no", "off"),
         )
+        if settings.jwt_secret and len(settings.jwt_secret) < 32:
+            raise ConfigError("JWT_SECRET must be at least 32 characters")
 
         for url in (settings.login_url, settings.dashboard_url):
             host = urlparse(url).hostname or ""
@@ -45,3 +60,12 @@ class Settings:
                 raise ConfigError(f"{url} is not on BASE_DOMAIN ({settings.base_domain})")
 
         return settings
+
+
+@lru_cache
+def _jwt_key(jwt_secret: str, secret_key: str) -> bytes:
+    """The JWT signing key: JWT_SECRET when set, otherwise derived from APP_SECRET_KEY with HKDF, so the token
+    signatures never use the key that encrypts the stored cookies and passwords."""
+    if jwt_secret:
+        return jwt_secret.encode()
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"aztusp-jwt-access").derive(secret_key.encode())

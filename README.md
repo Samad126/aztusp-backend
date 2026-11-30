@@ -13,8 +13,11 @@ pages, and returns structured data with English field names.
 ## How it works
 
 1. `POST /api/v1/auth/login` with the site username and password. The service signs in
-   to the portal and returns an API token for that device, which lasts 1 day (until sign out with "stay signed in").
-2. Every other request sends that token as `Authorization: Bearer <token>`.
+   to the portal and returns an **access token** (a signed JWT, 15 minutes) for that device, and sets a **refresh token**
+   in an httpOnly cookie (30 days).
+2. Every other request sends the access token as `Authorization: Bearer <access_token>`. When it expires the API answers
+   `401` with `WWW-Authenticate: Bearer error="invalid_token"`; `POST /api/v1/auth/refresh` (with the cookie and the header
+   `X-Requested-With: aztusp`) returns a new access token and swaps the refresh token.
 3. The service loads that user's saved portal session, scrapes the requested page, and returns JSON.
 4. Students can also turn on change notifications, so they get a message when a watched result, attendance, individual work or course score changes. See [Grade watcher](#grade-watcher).
 5. `POST /api/v1/auth/logout` signs out of the university site too and ends the API session. Saved data is kept, so change notifications keep running.
@@ -25,7 +28,9 @@ pages, and returns structured data with English field names.
 - The portal's **session cookies** are stored, **encrypted** (Fernet) in PostgreSQL.
 - The **profile photo** is stored in this service's database, not on the university site. It is kept until the student replaces or deletes it. Logging out keeps it.
 - Logging out also signs out of the university dashboard and SSO, and drops the session cookies. If the university site can't be reached, the API session still ends.
-- API tokens are stored as **SHA-256 hashes**, one per signed-in device (up to 10), so logging in on another device does not sign out the first. A lost token cannot be recovered, only replaced by logging in again. Tokens expire after 1 day, or never, until sign out, when the student turned on "stay signed in" (`PUT /me/preferences`).
+- Access tokens are HS256 JWTs (key `JWT_SECRET`, or derived from `APP_SECRET_KEY`) that last 15 minutes. Each request also checks that the token's device session still exists, so logging out ends it at once.
+- Refresh tokens live only in an httpOnly, Secure, SameSite=Strict cookie scoped to `/api/v1/auth`, so page scripts cannot read them, and are stored as **SHA-256 hashes**, one per signed-in device (up to 10). Logging in on another device does not sign out the first. Each refresh replaces the token and keeps the device signed in 30 days from then. A replaced token used again more than a minute later is treated as stolen and ends that device's session.
+- "Stay signed in" (`PUT /me/preferences`) only reopens the portal session with the saved password when it runs out; it does not change how long a device stays signed in.
 - When the portal session expires the API answers `401` and the user logs in again.
 
 ## API
@@ -35,8 +40,9 @@ raw OpenAPI document is at `/openapi.json`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/auth/login` | – | Sign in with a site account, returns a token |
-| `POST` | `/api/v1/auth/logout` | ✔ | Log out of the university dashboard and SSO, then end the API session (token and site session cookies) |
+| `POST` | `/api/v1/auth/login` | – | Sign in with a site account, returns an access token and sets the refresh cookie |
+| `POST` | `/api/v1/auth/refresh` | cookie | New access token; swaps the refresh cookie (needs `X-Requested-With: aztusp`) |
+| `POST` | `/api/v1/auth/logout` | ✔ | Log out of the university dashboard and SSO, then end the API session (access and refresh tokens, site session cookies) |
 | `GET` | `/health` | – | Health check (unversioned) |
 | `GET` | `/api/v1/me/profile` | ✔ | Student profile |
 | `GET` | `/api/v1/me/scores` | ✔ | Scores and semester results |
@@ -84,7 +90,7 @@ Errors are returned as `{"detail": "..."}`:
 
 | Status | Meaning |
 |---|---|
-| `401` | Missing, invalid or expired token (tokens last 1 day), expired site session, or the site rejected the saved password (`PUT /me/notifications`, then log in again) |
+| `401` | Missing, invalid or expired access token (with `WWW-Authenticate: Bearer error="invalid_token"`: refresh it), expired or revoked refresh token, expired site session, or the site rejected the saved password (`PUT /me/notifications`, then log in again) |
 | `404` | Unknown target, course or notice, no profile photo (`GET /me/photo`), or notifications are off (`GET /me/notifications`) |
 | `409` | Disconnecting Telegram while notifications are on without an email |
 | `413` | The profile photo is larger than 10 MB (`PUT /me/photo`) |
@@ -98,10 +104,13 @@ For invalid input (`422`), `detail` is a list with one entry per field instead o
 ### Example
 
 ```bash
-# 1. log in and keep the token
-TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
+# 1. log in and keep the access token (15 minutes); the refresh cookie goes to cookies.jar
+TOKEN=$(curl -s -c cookies.jar -X POST http://localhost:8000/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username": "M0000000000", "password": "your-site-password"}' | jq -r .token)
+  -d '{"username": "M0000000000", "password": "your-site-password"}' | jq -r .access_token)
+# later, when it has expired (the cookie is Secure, so over plain HTTP run the API with REFRESH_COOKIE_SECURE=false)
+TOKEN=$(curl -s -b cookies.jar -c cookies.jar -X POST -H 'X-Requested-With: aztusp' \
+  http://localhost:8000/api/v1/auth/refresh | jq -r .access_token)
 
 # 2. use it
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/v1/me/scores
@@ -116,7 +125,7 @@ curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/j
   -d '{"email": "student@example.com", "grades": true, "absent": true, "present": false}'
 ```
 
-In Swagger UI, call `POST /api/v1/auth/login`, click **Authorize**, and paste the token.
+In Swagger UI, call `POST /api/v1/auth/login`, click **Authorize**, and paste the `access_token`.
 
 ## Configuration
 
@@ -131,6 +140,8 @@ Copy [.env.example](.env.example) to `.env`.
 | `DATABASE_URL` | ✔ locally | PostgreSQL URL. Overridden by Docker Compose, which points it at the `db` service |
 | `POSTGRES_PASSWORD` | Docker | Password for the Compose Postgres container (default `aztusp`). Use letters and digits only, e.g. `openssl rand -hex 24`. Set it **before** the first start: Postgres only reads it when the data volume is created |
 | `REQUEST_TIMEOUT` | – | Seconds per request to the portal (default `20`) |
+| `JWT_SECRET` | – | Key (32+ characters) that signs the access tokens. Unset, one is derived from `APP_SECRET_KEY`. |
+| `REFRESH_COOKIE_SECURE` | – | `false` sends the refresh cookie over plain HTTP too, for a local backend only (default `true`) |
 | `TELEGRAM_BOT_USERNAME` | For Telegram | The bot's username without `@`. The API uses it to build the connect link. The other watcher settings are in [Grade watcher](#grade-watcher) |
 
 ### Timetable

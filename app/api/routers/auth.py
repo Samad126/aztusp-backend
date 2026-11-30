@@ -1,18 +1,35 @@
 import logging
 
 import requests
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
+from fastapi.responses import JSONResponse
 
 from ...config import Settings
-from ...db import UserStore
+from ...db import Login, UserStore
 from ...schemas import Credentials, Detail, OkResponse, TokenResponse
 from ...scraping.client import SiteScraper, dump_cookies
 from ..deps import current_scraper, get_settings, get_store
 from ..errors import SITE_DOWN, UNAUTHORIZED
+from ..tokens import (
+    REFRESH_COOKIE,
+    REFRESH_HEADER_VALUE,
+    clear_refresh_cookie,
+    issue_access,
+    set_refresh_cookie,
+)
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
+
+
+def _signed_in(response: Response, login: Login, settings: Settings) -> dict:
+    """The access token body, with the refresh token set as the cookie."""
+    access_token, expires_in = issue_access(settings, login.user_id, login.session_id)
+    set_refresh_cookie(response, login.refresh_token, settings)
+    # Token answers must never be kept by a cache on the way.
+    response.headers["Cache-Control"] = "no-store"
+    return {"access_token": access_token, "token_type": "bearer", "expires_in": expires_in}
 
 
 @router.post(
@@ -26,19 +43,55 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 )
 def login(
     credentials: Credentials,
+    response: Response,
     settings: Settings = Depends(get_settings),
     store: UserStore = Depends(get_store),
 ):
-    """Sign in to the university site with the user's own account and return an API token.
+    """Sign in to the university site with the user's own account. Returns a 15-minute access token and sets a
+    refresh token cookie (httpOnly, 30 days).
 
     The session cookies and the password are kept **encrypted**. The password lets change notifications sign in
-    later without asking for it again, and `POST /me/password` keeps it up to date. Logging in again adds a token for
-    that device, so other devices stay signed in, and replaces the saved password. The token lasts 1 day.
+    later without asking for it again, and `POST /me/password` keeps it up to date. Logging in again adds a session for
+    that device, so other devices stay signed in, and replaces the saved password.
     """
     scraper = SiteScraper(settings, credentials.username)
     scraper.login(credentials.password)
-    token = store.upsert_login(credentials.username, dump_cookies(scraper.session.cookies), credentials.password)
-    return {"token": token}
+    login = store.upsert_login(credentials.username, dump_cookies(scraper.session.cookies), credentials.password)
+    return _signed_in(response, login, settings)
+
+
+@router.post(
+    "/refresh",
+    summary="Get a new access token",
+    response_model=TokenResponse,
+    responses={
+        401: {"model": Detail, "description": "No refresh cookie, or it expired or was revoked (log in again)."},
+        403: {"model": Detail, "description": f"The `X-Requested-With: {REFRESH_HEADER_VALUE}` header is missing."},
+    },
+)
+def refresh(
+    response: Response,
+    refresh_token: str | None = Cookie(default=None, alias=REFRESH_COOKIE, include_in_schema=False),
+    x_requested_with: str | None = Header(default=None, include_in_schema=False),
+    settings: Settings = Depends(get_settings),
+    store: UserStore = Depends(get_store),
+):
+    """Swap the refresh token cookie for a new one and return a new access token. Send it with the cookie
+    (`credentials: 'include'`) and the header `X-Requested-With: aztusp`.
+
+    Each refresh token works once: the answer sets the next one, and the device stays signed in 30 days from now.
+    A refresh token that is used again later than a minute after it was replaced ends that device's session.
+    """
+    if x_requested_with != REFRESH_HEADER_VALUE:
+        raise HTTPException(status_code=403, detail="Missing X-Requested-With header")
+    login = store.rotate_refresh(refresh_token) if refresh_token else None
+    if login is None:
+        # The browser keeps the dead cookie otherwise, and sends it on every refresh.
+        failed = JSONResponse({"detail": "Missing, invalid or expired refresh token"}, status_code=401)
+        clear_refresh_cookie(failed, settings)
+        failed.headers["Cache-Control"] = "no-store"
+        return failed
+    return _signed_in(response, login, settings)
 
 
 @router.post(
@@ -47,8 +100,14 @@ def login(
     response_model=OkResponse,
     responses=UNAUTHORIZED,
 )
-def logout(scraper: SiteScraper = Depends(current_scraper), store: UserStore = Depends(get_store)):
-    """End this device's API session: its token stops working. Other devices stay signed in.
+def logout(
+    response: Response,
+    scraper: SiteScraper = Depends(current_scraper),
+    settings: Settings = Depends(get_settings),
+    store: UserStore = Depends(get_store),
+):
+    """End this device's API session: its access token and refresh token stop working at once, and the refresh
+    cookie is cleared. Other devices stay signed in.
 
     When this was the last signed-in device, the university dashboard and SSO are logged out too and the site session
     cookies are dropped; otherwise the site session is left alone, since the other devices share it.
@@ -61,4 +120,5 @@ def logout(scraper: SiteScraper = Depends(current_scraper), store: UserStore = D
         except requests.RequestException as exc:
             log.warning("Could not log %s out of the university site: %s", scraper.user.site_username, exc)
     store.end_session(scraper.user)
+    clear_refresh_cookie(response, settings)
     return {"ok": True}

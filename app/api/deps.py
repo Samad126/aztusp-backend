@@ -7,11 +7,15 @@ from ..config import Settings
 from ..db import User, UserStore
 from ..scraping.client import SiteScraper
 from ..timetable.config import TimetableSource
+from .tokens import decode_access
 
 bearer = HTTPBearer(
     auto_error=False,
-    description="Token returned by `POST /auth/login`. Paste it without the `Bearer ` prefix.",
+    description="`access_token` returned by `POST /auth/login` or `POST /auth/refresh` (lasts 15 minutes). "
+    "Paste it without the `Bearer ` prefix.",
 )
+# Marks the 401s that a refresh fixes, so a client can tell them from a site session that ran out (log in again).
+INVALID_TOKEN = {"WWW-Authenticate": 'Bearer error="invalid_token"'}
 
 
 @lru_cache
@@ -32,11 +36,14 @@ def get_timetable_source() -> TimetableSource | None:
 
 def current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    settings: Settings = Depends(get_settings),
     store: UserStore = Depends(get_store),
 ) -> User:
-    user = store.get_by_token(credentials.credentials) if credentials else None
+    claims = decode_access(settings, credentials.credentials) if credentials else None
+    # The session is looked up as well as the signature checked, so a logged-out device is refused at once.
+    user = store.get_by_session(*claims) if claims else None
     if user is None:
-        raise HTTPException(status_code=401, detail="Missing or invalid token")
+        raise HTTPException(status_code=401, detail="Missing, invalid or expired access token", headers=INVALID_TOKEN)
     return user
 
 

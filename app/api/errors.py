@@ -15,7 +15,7 @@ from ..scraping.notices import FileNotFound, NoticeNotFound
 from ..scraping.tasks import TaskClosed, TaskNotFound
 
 UNAUTHORIZED = {
-    401: {"model": Detail, "description": "Missing, invalid or expired token, or the site session expired (log in again)."}
+    401: {"model": Detail, "description": "Missing, invalid or expired access token (`WWW-Authenticate: Bearer error=\"invalid_token\"`: call `POST /auth/refresh`), or the site session expired (log in again)."}
 }
 log = logging.getLogger(__name__)
 
