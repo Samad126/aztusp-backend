@@ -110,3 +110,68 @@ def test_a_network_error_does_not_log_the_token(monkeypatch, caplog):
     with pytest.raises(Stop):
         TelegramLinker("123:SECRET", FakeStore({})).run_forever()
     assert "SECRET" not in caplog.text
+
+
+class Stop(Exception):
+    pass
+
+
+def run_until(monkeypatch, responses):
+    """Run the poller over `responses` (a response or an exception each); return the waits and logged levels."""
+    waits = []
+    pending = list(responses)
+
+    def fake_get(url, params, timeout):
+        item = pending.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    def fake_sleep(seconds):
+        waits.append(seconds)
+        if not pending:
+            raise Stop
+
+    monkeypatch.setattr(telegram.requests, "get", fake_get)
+    monkeypatch.setattr(telegram.time, "sleep", fake_sleep)
+    with pytest.raises(Stop):
+        TelegramLinker("tok", FakeStore({})).run_forever()
+    return waits
+
+
+def test_short_outages_are_warnings_and_back_off(monkeypatch, caplog):
+    waits = run_until(monkeypatch, [requests.ReadTimeout(), requests.ConnectionError(), requests.ReadTimeout()])
+
+    assert waits == [10, 20, 40]
+    assert {r.levelname for r in caplog.records} == {"WARNING"}
+
+
+def test_a_long_outage_logs_one_error(monkeypatch, caplog):
+    run_until(monkeypatch, [requests.ConnectionError()] * 8)
+
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1
+    assert "5 times" in errors[0].getMessage()
+
+
+def test_rate_limit_waits_as_long_as_telegram_asks(monkeypatch, caplog):
+    limited = FakeResponse({"ok": False, "parameters": {"retry_after": 120}}, status_code=429)
+
+    waits = run_until(monkeypatch, [limited])
+
+    assert waits == [120]
+    assert {r.levelname for r in caplog.records} == {"WARNING"}
+
+
+def test_backoff_resets_after_a_successful_poll(monkeypatch):
+    ok = FakeResponse({"ok": True, "result": []})
+
+    waits = run_until(monkeypatch, [requests.ReadTimeout(), requests.ReadTimeout(), ok, requests.ReadTimeout()])
+
+    assert waits == [10, 20, 10]
+
+
+def test_a_bad_token_is_an_error_straight_away(monkeypatch, caplog):
+    run_until(monkeypatch, [FakeResponse({"ok": False}, status_code=401)])
+
+    assert [r.levelname for r in caplog.records] == ["ERROR"]

@@ -15,9 +15,21 @@ from .notify import NotifyError, send_telegram
 log = logging.getLogger(__name__)
 
 POLL_SECONDS = 25  # how long Telegram holds a request open waiting for new messages
-RETRY_SECONDS = 10
+RETRY_SECONDS = 10  # first wait after a failure; doubles each time it fails again
+MAX_RETRY_SECONDS = 300
+# Timeouts and dropped connections happen now and then and fix themselves. Logging an error alerts Sentry,
+# so only do that once polling has failed this many times in a row.
+ERROR_AFTER_FAILURES = 5
 CONNECTED = "Connected. You will get a message here when a watched result changes."
 NO_CODE = "Open AZTUSP and tap Connect Telegram to get a fresh link."
+
+
+class TelegramUnavailable(Exception):
+    """Telegram said "try again later" (429 or 5xx). `retry_after` is the wait it asked for, if it gave one."""
+
+    def __init__(self, status_code: int, retry_after: int | None = None):
+        super().__init__(f"HTTP {status_code}")
+        self.retry_after = retry_after
 
 
 class TelegramLinker:
@@ -27,16 +39,28 @@ class TelegramLinker:
         self.offset: int | None = None
 
     def run_forever(self) -> None:
+        failures = 0
         while True:
             try:
                 self.poll_once()
-            except requests.RequestException as exc:
-                # The request URL holds the bot token, so only the error type is logged.
-                log.error("Telegram request failed (%s), retrying", type(exc).__name__)
-                time.sleep(RETRY_SECONDS)
+            except (requests.RequestException, TelegramUnavailable) as exc:
+                failures += 1
+                delay = min(RETRY_SECONDS * 2 ** (failures - 1), MAX_RETRY_SECONDS)
+                if isinstance(exc, TelegramUnavailable) and exc.retry_after:
+                    delay = max(delay, exc.retry_after)
+                # The request URL holds the bot token, so a network error is logged by its type only.
+                reason = str(exc) if isinstance(exc, TelegramUnavailable) else type(exc).__name__
+                level = logging.ERROR if failures == ERROR_AFTER_FAILURES else logging.WARNING
+                log.log(level, "Telegram polling failed %d times in a row (%s), retrying in %ds", failures, reason, delay)
+                time.sleep(delay)
             except Exception:
+                failures += 1
                 log.exception("Telegram linking failed, retrying")
-                time.sleep(RETRY_SECONDS)
+                time.sleep(min(RETRY_SECONDS * 2 ** (failures - 1), MAX_RETRY_SECONDS))
+            else:
+                if failures >= ERROR_AFTER_FAILURES:
+                    log.info("Telegram polling recovered after %d failed attempts", failures)
+                failures = 0
 
     def poll_once(self) -> None:
         params: dict = {"timeout": POLL_SECONDS}
@@ -45,6 +69,8 @@ class TelegramLinker:
         response = requests.get(
             f"https://api.telegram.org/bot{self.token}/getUpdates", params=params, timeout=POLL_SECONDS + 10
         )
+        if response.status_code == 429 or response.status_code >= 500:
+            raise TelegramUnavailable(response.status_code, _retry_after(response))
         if not response.ok:
             raise NotifyError(f"Telegram getUpdates failed: HTTP {response.status_code}")
 
@@ -68,3 +94,10 @@ class TelegramLinker:
             send_telegram(self.token, chat_id, reply)
         except NotifyError as exc:
             log.error("%s", exc)
+
+
+def _retry_after(response: requests.Response) -> int | None:
+    try:
+        return int(response.json()["parameters"]["retry_after"])
+    except (ValueError, KeyError, TypeError):
+        return None
