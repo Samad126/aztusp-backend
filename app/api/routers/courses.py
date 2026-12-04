@@ -159,11 +159,12 @@ def read_task(
 
 def _with_task_downloads(request: Request, lec_open_idx: str, task: dict) -> dict:
     task_id = task["id"]
-    for attachment in task["attachments"]:
-        if attachment["file_no"].isdigit():
-            attachment["download"] = request.app.url_path_for(
-                "download_task_file", lec_open_idx=lec_open_idx, task_id=task_id, file_no=attachment["file_no"]
-            )
+    for route, key in (("download_task_file", "attachments"), ("download_submission_file", "submission_files")):
+        for attachment in task[key]:
+            if attachment["file_no"].isdigit():
+                attachment["download"] = request.app.url_path_for(
+                    route, lec_open_idx=lec_open_idx, task_id=task_id, file_no=attachment["file_no"]
+                )
     return task
 
 
@@ -197,7 +198,7 @@ def download_task_file(
     responses={
         **UNAUTHORIZED,
         **TASK_NOT_FOUND,
-        409: {"model": Detail, "description": "The site shows no upload form for the task (`can_submit` is false)."},
+        409: {"model": Detail, "description": "The task takes no work (`can_submit` is false), or both file slots are used: delete a file first."},
         413: {"model": Detail, "description": "A file is over 20 MB."},
         422: {"description": "Not one or two files."},
         **SITE_DOWN,
@@ -224,3 +225,51 @@ def submit_task(
             raise HTTPException(413, "A file is over 20 MB")
         files.append((upload.filename or "file", content, upload.content_type or "application/octet-stream"))
     return _with_task_downloads(request, lec_open_idx, tasks.submit_task(scraper, lec_open_idx, task_id, files))
+
+
+SUBMISSION_FILE_NO = Path(pattern=r"^[12]$", description="`file_no` from the task's `submission_files`.")
+
+
+@router.get(
+    "/{lec_open_idx}/tasks/{task_id}/submission/files/{file_no}",
+    summary="Download a file you handed in for a course task",
+    name="download_submission_file",
+    response_class=StreamingResponse,
+    responses={
+        200: {"description": "The file.", "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}},
+        **UNAUTHORIZED,
+        404: {"model": Detail, "description": "No such task, or nothing handed in under that number."},
+        **SITE_DOWN,
+    },
+)
+def download_submission_file(
+    lec_open_idx: str = LEC_OPEN_IDX,
+    task_id: str = TASK_ID,
+    file_no: str = SUBMISSION_FILE_NO,
+    scraper: SiteScraper = Depends(current_scraper),
+):
+    """Streams your own handed-in file through the API."""
+    upstream, filename = tasks.open_submission_file(scraper, lec_open_idx, task_id, file_no)
+    return file_response(upstream, filename)
+
+
+@router.delete(
+    "/{lec_open_idx}/tasks/{task_id}/submission/files/{file_no}",
+    summary="Delete a file you handed in for a course task",
+    response_model=TaskDetail,
+    responses={
+        **UNAUTHORIZED,
+        404: {"model": Detail, "description": "No such task, or nothing handed in under that number."},
+        409: {"model": Detail, "description": "The task no longer takes work (`can_submit` is false)."},
+        **SITE_DOWN,
+    },
+)
+def delete_submission_file(
+    request: Request,
+    lec_open_idx: str = LEC_OPEN_IDX,
+    task_id: str = TASK_ID,
+    file_no: str = SUBMISSION_FILE_NO,
+    scraper: SiteScraper = Depends(current_scraper),
+):
+    """Removes the file from the university site, as ticking `Sil` does. The other file is kept. Returns the task afterwards."""
+    return _with_task_downloads(request, lec_open_idx, tasks.delete_submission_file(scraper, lec_open_idx, task_id, file_no))

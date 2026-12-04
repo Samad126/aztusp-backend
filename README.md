@@ -70,7 +70,9 @@ raw OpenAPI document is at `/openapi.json`.
 | `GET` | `/api/v1/courses/materials/{material_id}/files/{file_no}` | ✔ | Download a material's file (Qoşma) |
 | `GET` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}` | ✔ | One course task (the `Movzu` modal): period, type, text, links, files, `can_submit` |
 | `GET` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}/files/{file_no}` | ✔ | Download a task's file (Qoşma) |
-| `POST` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}/submission` | ✔ | Hand in work (`İşin verilmə`): multipart `file1`, optional `file2`, up to 20 MB each. Sends real work to the teacher |
+| `GET` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}/submission/files/{file_no}` | ✔ | Download a file you handed in (`submission_files` of the task) |
+| `DELETE` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}/submission/files/{file_no}` | ✔ | Delete a file you handed in (the other one is kept) |
+| `POST` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}/submission` | ✔ | Hand in work (`İşin verilmə`): multipart `file1`, optional `file2`, up to 20 MB each. New files take the free slot, so a file already handed in is kept; `409` when both slots are used or the deadline has passed. Sends real work to the teacher |
 
 The list tabs (`notices`, `board`, `materials`, `tasks`) return `items`: rows keyed in English (`subject`, `author`, `date`, `views`, ...), plus `id` when the row opens a detail view and `link` for its first link. An empty `items` means nothing was posted. `scores` holds only the points before the final exam (the final score comes from `GET /api/v1/me/scores`). Its `Məşğələ(40)` column is two quizzes (10 each) and a midterm (20), which the teacher posts one by one in the `tasks` tab. The portal's `Davamiyyət` column is left out because attendance gives no points. It returns the table as shown (`table`, every other cell kept), the same split into `components` (name, max, score) and the `total`. `attendance` returns `info`, the mark `legend`, `header` values, the class `sessions` (dates) and every `students` row with one mark per class.
 

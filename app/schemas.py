@@ -490,7 +490,10 @@ class TaskDetail(BaseModel):
     body: str = Field("", description="Text of the task, with line breaks kept.")
     links: list[str] = Field([], description="Links in the text, which `body` leaves out.")
     attachments: list[Attachment] = Field([], description="Files attached by the teacher (`Qoşma1`, `Qoşma2`).")
-    can_submit: bool = Field(description="Whether the site shows the upload form (`İşin verilmə`).")
+    submission_files: list[Attachment] = Field(
+        [], description="The student's own files already handed in (`İşin verilmə`), at most two. `download` is their API path; delete one with `DELETE` on the same path."
+    )
+    can_submit: bool = Field(description="Whether the task takes work now: the site shows the upload form and its deadline has not passed.")
 
 
 # --- /me/password -----------------------------------------------------------------------

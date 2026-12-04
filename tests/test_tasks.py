@@ -66,6 +66,7 @@ def test_task_detail():
         "body": "Read the file.\nLink: https://drive.example.com/f",
         "links": ["https://drive.example.com/f"],
         "attachments": [{"name": "Quiz 1.pdf", "url": "https://d.example.com/studies/file_down.php?table=t_lecture_task&wr_idx=86617&wr_fno=1", "file_no": "1"}],
+        "submission_files": [],
         "can_submit": True,
     }
     url, data = scraper.posts[0]
@@ -96,3 +97,64 @@ def test_submit_is_refused_without_an_upload_form_or_with_wrong_file_count():
         with pytest.raises(ValueError):
             tasks.submit_task(open_, "23855", "86617", files)
     assert closed.uploads == open_.uploads == []
+
+
+# The form as the site renders it once a file is handed in: it keeps the hand-in's `idx`, and each file has a `Sil` checkbox.
+HANDED_IN = DETAIL[: DETAIL.index('<form name="eeaa_new"')] + """<form action="lecture_task_present_proc.php" enctype="multipart/form-data" id="form_id" method="post" name="eeaa_new">
+<input name="idx" type="hidden" value="429379"/><input name="t_idx" type="hidden" value="86617"/><input name="mode" type="hidden" value="edit"/>
+<input name="sem_code" type="hidden" value="S2"/><input name="lec_open_idx" type="hidden" value="23855"/>
+<table><tr><td>İşin verilmə</td><td><br/> My work.pptx <a href="file_down.php?table=t_lecture_task_present&amp;wr_idx=429379&amp;wr_fno=1"><img src="x.gif"/></a> <input name="file_del1" type="checkbox" value="20261204_1.pptx"/> Sil<br/>
+<input name="o_file1" type="file"/><br/><input name="o_file2" type="file"/></td></tr></table></form>"""
+PASSED = HANDED_IN + "<script>alert('Müddət başa çatdığından təqdim etmək mümkün deyil.');</script>"
+
+
+def test_the_files_already_handed_in_are_listed():
+    detail = tasks.task_detail(FakeScraper(HANDED_IN), "23855", "86617")
+
+    assert detail["submission_files"] == [
+        {"name": "My work.pptx", "file_no": "1", "url": "https://d.example.com/studies/file_down.php?table=t_lecture_task_present&wr_idx=429379&wr_fno=1"}
+    ]
+    assert detail["can_submit"] is True
+
+
+def test_a_task_past_its_deadline_does_not_take_work_although_the_site_still_shows_the_form():
+    assert tasks.task_detail(FakeScraper(PASSED), "23855", "86617")["can_submit"] is False
+    scraper = FakeScraper(PASSED)
+    with pytest.raises(tasks.TaskClosed):
+        tasks.submit_task(scraper, "23855", "86617", [("a.pdf", b"A", "application/pdf")])
+    with pytest.raises(tasks.TaskClosed):
+        tasks.delete_submission_file(scraper, "23855", "86617", "1")
+    assert scraper.uploads == []
+
+
+def test_a_new_file_takes_the_free_slot_and_keeps_the_one_handed_in():
+    scraper = FakeScraper(HANDED_IN)
+    tasks.submit_task(scraper, "23855", "86617", [("b.txt", b"B", "text/plain")])
+
+    _, data, files = scraper.uploads[0]
+    assert data["idx"] == "429379" and data["mode"] == "edit"
+    assert files == {"o_file2": ("b.txt", b"B", "text/plain")}
+    with pytest.raises(tasks.SubmissionFull):
+        tasks.submit_task(scraper, "23855", "86617", [("a", b"", "x"), ("b", b"", "x")])
+
+
+def test_a_handed_in_file_is_deleted_by_ticking_its_sil_box():
+    scraper = FakeScraper(HANDED_IN)
+    tasks.delete_submission_file(scraper, "23855", "86617", "1")
+
+    url, data, files = scraper.uploads[0]
+    assert url == "https://d.example.com/studies/lecture_task_present_proc.php"
+    assert data == {"idx": "429379", "t_idx": "86617", "mode": "edit", "sem_code": "S2", "lec_open_idx": "23855", "file_del1": "20261204_1.pptx"}
+    assert files is None
+    with pytest.raises(tasks.FileNotFound):
+        tasks.delete_submission_file(scraper, "23855", "86617", "2")
+
+
+def test_a_handed_in_file_is_downloaded_from_the_submission_table(monkeypatch):
+    seen = []
+    monkeypatch.setattr(tasks, "open_attachment", lambda scraper, table, record, no: seen.append((table, record, no)) or ("response", "My work.pptx"))
+
+    assert tasks.open_submission_file(FakeScraper(HANDED_IN), "23855", "86617", "1") == ("response", "My work.pptx")
+    assert seen == [("t_lecture_task_present", "429379", "1")]
+    with pytest.raises(tasks.FileNotFound):
+        tasks.open_submission_file(FakeScraper(HANDED_IN), "23855", "86617", "2")
