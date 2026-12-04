@@ -760,7 +760,7 @@ def component(name, maximum, score):
 def course_tabs(monkeypatch):
     """Fake individual work and score pages, per site username and course: `course_tabs.work["M1"]["7"]` and
     `course_tabs.scores["M1"]["7"]`. A course without a page has an empty tab; an exception in place of a page is raised."""
-    pages = SimpleNamespace(work={}, scores={})
+    pages = SimpleNamespace(work={}, scores={}, points={})
 
     def read(page, tab, idx):
         if isinstance(page, Exception):
@@ -776,6 +776,7 @@ def course_tabs(monkeypatch):
     monkeypatch.setattr(attendance.courses, "list_courses", lambda scraper: DASHBOARD)
     monkeypatch.setattr(attendance.courses, "course_items", items)
     monkeypatch.setattr(attendance.courses, "course_scores", scores)
+    monkeypatch.setattr(attendance.courses, "task_scores", lambda scraper, idx, ids: {i: pages.points.get(scraper.username, {}).get(idx, {}).get(i) for i in ids})
     return pages
 
 
@@ -800,53 +801,91 @@ def test_score_snapshot_keeps_each_component_and_the_total(course_tabs):
             "components": [component("sərbəst iş", "10", "5")],
             "total": "5",
             "site_url": tab_url("lecture_score", "7"),
+            "exams": {"quiz1": None, "midterm": None, "quiz2": None},
         },
-        {"lec_open_idx": "8", "course": "Physics [M1]", "components": [], "total": None, "site_url": tab_url("lecture_score", "8")},
+        {
+            "lec_open_idx": "8",
+            "course": "Physics [M1]",
+            "components": [],
+            "total": None,
+            "site_url": tab_url("lecture_score", "8"),
+            "exams": {"quiz1": None, "midterm": None, "quiz2": None},
+        },
     ]
 
 
-def test_changed_scores_and_total_are_reported_but_a_score_that_disappears_is_not():
+def test_changed_scores_are_reported_by_name_with_the_total_out_of_50_and_attendance_is_not():
     previous = [{"lec_open_idx": "7", "course": "Math", "components": [component("sərbəst iş", "10", "5"), component("Davamiyyət", None, "2")], "total": "7"}]
     current = [
         {
             "lec_open_idx": "7",
             "course": "Math",
-            "components": [component("sərbəst iş", "10", "7"), component("Məşğələ", "30", "12"), component("Davamiyyət", None, None)],
+            "components": [component("sərbəst iş", "10", "7"), component("Məşğələ", "40", "12"), component("Davamiyyət", None, "3")],
             "total": "9",
         }
     ]
 
     changes = find_score_changes(previous, current)
 
+    # No exam data in the old snapshot, so the Məşğələ sum stands in for the exams.
     assert [(c.name, c.maximum, c.old, c.new) for c in changes] == [
-        ("sərbəst iş", "10", "5", "7"),
-        ("Məşğələ", "30", None, "12"),
-        ("Total", None, "7", "9"),
+        ("Individual work", "10", "5", "7"),
+        ("Məşğələ", "40", None, "12"),
+        ("Total", "50", "7", "9"),
     ]
+
+
+def test_a_graded_midterm_is_named_and_the_sum_of_exams_is_left_out():
+    def entry(midterm, total, mesgele):
+        return [
+            {
+                "lec_open_idx": "7",
+                "course": "Math",
+                "components": [component("Məşğələ", "40", mesgele)],
+                "total": total,
+                "exams": {"quiz1": "10", "midterm": midterm, "quiz2": None},
+            }
+        ]
+
+    changes = find_score_changes(entry(None, "10", "10"), entry("17", "27", "27"))
+
+    assert [(c.name, c.maximum, c.old, c.new) for c in changes] == [("Midterm", "20", None, "17"), ("Total", "50", "10", "27")]
+    assert format_score_message(changes).text == "Course scores updated\nMath\nMidterm: 17/20\nTotal: 27/50"
+
+
+def test_exams_missing_from_the_old_snapshot_are_a_baseline_not_news():
+    old = [{"lec_open_idx": "7", "course": "Math", "components": [], "total": None}]
+    new = [{"lec_open_idx": "7", "course": "Math", "components": [], "total": None, "exams": {"quiz1": "9", "midterm": None, "quiz2": None}}]
+
+    assert find_score_changes(old, new) == []
 
 
 def test_a_score_that_was_empty_and_now_shows_zero_is_reported():
     link = CourseLink("7", tab_url("lecture_score", "7"))
-    empty = [{"lec_open_idx": "7", "course": "Math", "components": [component("Davamiyyət", None, None)], "total": None, "site_url": link.site_url}]
-    zero = [{"lec_open_idx": "7", "course": "Math", "components": [component("Davamiyyət", None, "0")], "total": None, "site_url": link.site_url}]
+    empty = [{"lec_open_idx": "7", "course": "Math", "components": [component("sərbəst iş", "10", None)], "total": None, "site_url": link.site_url}]
+    zero = [{"lec_open_idx": "7", "course": "Math", "components": [component("sərbəst iş", "10", "0")], "total": None, "site_url": link.site_url}]
 
-    assert find_score_changes(empty, zero) == [ScoreChange("Math", "Davamiyyət", None, None, "0", link)]
-    assert format_score_message(find_score_changes(empty, zero)).text == "Course scores updated\nMath\nDavamiyyət: 0"
+    assert find_score_changes(empty, zero) == [ScoreChange("Math", "Individual work", "10", None, "0", link)]
+    assert format_score_message(find_score_changes(empty, zero)).text == "Course scores updated\nMath\nIndividual work: 0/10"
     assert find_score_changes(empty, empty) == []
 
 
-def test_a_score_message_names_the_course_and_each_score_that_changed():
+def test_a_score_message_names_the_course_once_and_each_score_that_changed():
     link = CourseLink("7", tab_url("lecture_score", "7"))
     changes = [
-        ScoreChange("Math", "sərbəst iş", "10", "5", "7", link),
-        ScoreChange("Math", "Məşğələ", "30", None, "12", link),
-        ScoreChange("Math", "Total", None, "7", "9", link),
+        ScoreChange("Math", "Quiz 2", "10", "5", "9", link),
+        ScoreChange("Math", "Individual work", "10", None, "8", link),
+        ScoreChange("Math", "Total", "50", "7", "44", link),
+        ScoreChange("Physics", "Midterm", "20", None, "17", link),
     ]
 
     message = format_score_message(changes)
 
-    assert message.subject == "Course scores updated · Math"
-    assert message.body == "Math\nsərbəst iş: <b><code>7</code></b>/10\nMəşğələ: <b><code>12</code></b>/30\nTotal: <b><code>9</code></b>"
+    assert message.subject == "Course scores updated"
+    assert message.body == (
+        "Math\nQuiz 2: <b><code>9</code></b>/10\nIndividual work: <b><code>8</code></b>/10\nTotal: <b><code>44</code></b>/50"
+        "\n\nPhysics\nMidterm: <b><code>17</code></b>/20"
+    )
 
 
 def test_a_seminar_added_by_the_teacher_is_not_announced(portal, course_tabs, sent):
@@ -868,9 +907,24 @@ def test_a_changed_course_score_goes_to_that_students_channels(portal, course_ta
 
     assert [(subject, body) for _, _, subject, body in sent] == [
         (
-            "Course scores updated · Math",
-            "Course scores updated\nMath\nsərbəst iş: 7/10\nTotal: 7",
+            "Course scores updated",
+            "Course scores updated\nMath\nIndividual work: 7/10\nTotal: 7/50",
         )
+    ]
+
+
+def test_a_graded_midterm_reaches_the_student_by_name(portal, course_tabs, sent):
+    course_tabs.work["M1"] = {"7": {"course": "Math", "items": [work("Məşğələ", id="31", subject="Midterm")]}}
+    course_tabs.scores["M1"] = {"7": {"course": "Math", "components": [component("Məşğələ", "40", None)], "total": None}}
+    watcher = Watcher(SETTINGS, WATCH, FakeStore([subscription(1, fields=(), course_scores=True)]))
+    watcher.check_all()
+
+    course_tabs.points["M1"] = {"7": {"31": "17"}}
+    course_tabs.scores["M1"]["7"] = {"course": "Math", "components": [component("Məşğələ", "40", "17")], "total": "17"}
+    watcher.check_all()
+
+    assert [(subject, body) for _, _, subject, body in sent] == [
+        ("Course scores updated", "Course scores updated\nMath\nMidterm: 17/20\nTotal: 17/50")
     ]
 
 

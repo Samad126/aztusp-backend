@@ -152,6 +152,9 @@ ATTEND_INFO_MAP = {
 ATTEND_MARKS = {"ie": "present", "qb": "absent", "nd": "not_entered"}
 
 SEND_VIEW = re.compile(r"send_view\(\s*['\"]?([^'\")\s]+)")
+# `Məşğələ` is quiz 1 + midterm + quiz 2 = 40 points. Some courses still print an outdated maximum (e.g. `Məşğələ(30)`).
+MESGELE = re.compile(r"məşğələ", re.I)
+MESGELE_MAX = "40"
 SCORE_LABEL = re.compile(r"^(.*?)\s*\(\s*(\d+(?:[.,]\d+)?)\s*\)$")
 
 
@@ -275,6 +278,8 @@ def course_scores(scraper: SiteScraper, lec_open_idx: str, listing: list[dict] |
                 continue
             match = SCORE_LABEL.match(label)
             name, maximum = (match.group(1), match.group(2)) if match else (label, None)
+            if MESGELE.search(name):
+                maximum = MESGELE_MAX
             result["components"].append({"name": name, "max": maximum, "score": value or None})
 
     result["notes"] = [_clean(p.get_text(" ", strip=True)) for p in content.select("p.text-danger")]

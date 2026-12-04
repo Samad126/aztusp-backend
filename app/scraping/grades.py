@@ -16,6 +16,13 @@ UNREADABLE = (requests.RequestException, courses.CourseNotFound)
 # Columns in the order the university grades them.
 COLUMNS = ("quiz1", "midterm", "quiz2", "individual_work", "final")
 
+# Points before the exam (attendance no longer gives any): 10 + 20 + 10 + 10. The final exam is another 50.
+MAX_POINTS = {"quiz1": "10", "midterm": "20", "quiz2": "10", "individual_work": "10"}
+SEMESTER_MAX = "50"
+SLOT_NAMES = {"quiz1": "Quiz 1", "midterm": "Midterm", "quiz2": "Quiz 2", "individual_work": "Individual work"}
+EXAM_SLOTS = ("quiz1", "midterm", "quiz2")
+INDIVIDUAL_WORK = re.compile(r"sərbəst|serbest|müstəqil", re.I)
+
 QUIZ = re.compile(r"quiz\s*[-_#№]?\s*(\d)|kviz\s*[-_#№]?\s*(\d)", re.I)
 MIDTERM = re.compile(r"midterm|mid-term|kollokvium|aralıq|araliq", re.I)
 
@@ -56,35 +63,49 @@ def _final_scores(scraper: SiteScraper) -> dict[str, str]:
     return finals
 
 
+def task_slot_scores(scraper: SiteScraper, idx: str, listing: list[dict]) -> dict[str, str | None]:
+    """Quiz 1, midterm and quiz 2 scores (`None` until graded) from the seminars of the tasks tab."""
+    slots: dict[str, str | None] = {slot: None for slot in EXAM_SLOTS}
+    listed = [item for item in courses.course_items(scraper, idx, "tasks", listing=listing)["items"] if item.get("id")]
+    points = courses.task_scores(scraper, idx, [item["id"] for item in listed])
+    quizzes_seen = 0
+    unnamed = []
+    for item in listed:
+        kind = (item.get("task_type") or "").lower()
+        if "məşğələ" not in kind and "seminar" not in kind:
+            continue
+        slot = classify(item.get("subject", ""), quizzes_seen)
+        if slot is None or slots[slot] is not None:
+            unnamed.append(item)
+            continue
+        quizzes_seen += slot.startswith("quiz")
+        slots[slot] = points.get(item["id"])
+    # Titles like `Məşğələ 1` or `Qiymətləndirmə 2` don't say which part they are: they take the free slots in the
+    # order the university grades them.
+    free = (slot for slot in EXAM_SLOTS if slots[slot] is None)
+    for item, slot in zip(unnamed, free):
+        slots[slot] = points.get(item["id"])
+    return slots
+
+
 def _course_row(scraper: SiteScraper, course: dict, listing: list[dict], finals: dict[str, str]) -> dict:
     idx = course["lec_open_idx"]
     name = re.sub(r"\s*\[[^\]]*\]\s*$", "", course["name"]).strip()
-    row: dict = {"lec_open_idx": idx, "code": "", "course": name, **{key: None for key in COLUMNS}, "average": None, "max": {}}
+    row: dict = {"lec_open_idx": idx, "code": "", "course": name, **{key: None for key in COLUMNS}, "average": None, "max": dict(MAX_POINTS)}
 
     try:
         scores = courses.course_scores(scraper, idx, listing=listing)
         row["code"] = scores["params"].get("lecture_code", "")
         row["course"] = scores["course"] or name
         for component in scores["components"]:
-            if re.search(r"sərbəst|serbest|müstəqil", component["name"], re.I):
+            if INDIVIDUAL_WORK.search(component["name"]):
                 row["individual_work"] = component["score"]
-                row["max"]["individual_work"] = component["max"]
+                row["max"]["individual_work"] = component["max"] or MAX_POINTS["individual_work"]
     except UNREADABLE as exc:
         log.warning("Course %s: scores not read for grades (%s)", idx, type(exc).__name__)
 
     try:
-        listed = [item for item in courses.course_items(scraper, idx, "tasks", listing=listing)["items"] if item.get("id")]
-        points = courses.task_scores(scraper, idx, [item["id"] for item in listed])
-        quizzes_seen = 0
-        for item in listed:
-            kind = (item.get("task_type") or "").lower()
-            if "məşğələ" not in kind and "seminar" not in kind:
-                continue
-            slot = classify(item.get("subject", ""), quizzes_seen)
-            if slot is None or row[slot] is not None:
-                continue
-            quizzes_seen += slot.startswith("quiz")
-            row[slot] = points.get(item["id"])
+        row.update(task_slot_scores(scraper, idx, listing))
     except UNREADABLE as exc:
         log.warning("Course %s: tasks not read for grades (%s)", idx, type(exc).__name__)
 

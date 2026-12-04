@@ -180,8 +180,9 @@ def test_scores_keep_every_cell_including_zero_and_empty():
     assert page["url"].endswith("/studies/lecture_score.php?lec_open_idx=7&lecture_code=MA1&sem_code=S2")
     assert page["table"] == [{"sərbəst iş(10)": "7", "Məşğələ(30)": "0", "Davamiyyət": "", "Toplam": "7"}]
     assert page["components"] == [
+        # The raw table keeps the portal's outdated `(30)`; the component uses the real 40 (quiz 1 + midterm + quiz 2).
         {"name": "sərbəst iş", "max": "10", "score": "7"},
-        {"name": "Məşğələ", "max": "30", "score": "0"},
+        {"name": "Məşğələ", "max": "40", "score": "0"},
         {"name": "Davamiyyət", "max": None, "score": None},
     ]
     assert page["total"] == "7"

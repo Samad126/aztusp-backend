@@ -293,7 +293,17 @@ blank or not entered before. A mark that stays the same is not sent, and neither
 `Session 3, 22.09: absent` or `Session 4, 06.10: present`.
 
 **Seminars and individual work are not announced.** A teacher adding or editing a seminar or individual work on the
-Qiymətləndirmə tab is not a result, so the watcher doesn't read that tab. The `assessments` setting is still accepted, but has no effect.
+Qiymətləndirmə tab is not a result, so the watcher doesn't announce it. The `assessments` setting is still accepted, but has no effect.
+
+**Course scores** name the exam that was graded, out of its maximum, and the total out of 50 (quiz 1 = 10, midterm = 20, quiz 2 = 10,
+individual work = 10; attendance gives no points). The score watch reads the tasks tab only for those points:
+
+```
+Course scores updated
+Math
+Midterm: 17/20
+Total: 27/50
+```
 
 For every course tab, a course seen for the first time is recorded without announcing what it already holds. A course
 whose page cannot be read this time keeps its last results, so a failing page is not reported as things disappearing or

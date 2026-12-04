@@ -391,7 +391,8 @@ class ScoreComponent(BaseModel):
     name: str
     max: str | None = Field(
         description="Maximum points, taken from the column title, e.g. `Məşğələ(40)`. `Məşğələ` adds up the quizzes and the midterm "
-        "(2 quizzes of 10 and a midterm of 20); the teacher lists each one in the tasks tab."
+        "(2 quizzes of 10 and a midterm of 20); the teacher lists each one in the tasks tab. Before the exam a course gives at most 50 points: "
+        "quiz 1 (10), midterm (20), quiz 2 (10) and individual work (10)."
     )
     score: str | None = Field(description="Points earned; `null` if not graded yet.")
 
