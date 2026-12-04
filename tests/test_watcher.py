@@ -814,13 +814,13 @@ def test_score_snapshot_keeps_each_component_and_the_total(course_tabs):
     ]
 
 
-def test_changed_scores_are_reported_by_name_with_the_total_out_of_50_and_attendance_is_not():
-    previous = [{"lec_open_idx": "7", "course": "Math", "components": [component("sərbəst iş", "10", "5"), component("Davamiyyət", None, "2")], "total": "7"}]
+def test_changed_scores_are_reported_by_name_with_the_total_out_of_50():
+    previous = [{"lec_open_idx": "7", "course": "Math", "components": [component("sərbəst iş", "10", "5")], "total": "7"}]
     current = [
         {
             "lec_open_idx": "7",
             "course": "Math",
-            "components": [component("sərbəst iş", "10", "7"), component("Məşğələ", "40", "12"), component("Davamiyyət", None, "3")],
+            "components": [component("sərbəst iş", "10", "7"), component("Məşğələ", "40", "12")],
             "total": "9",
         }
     ]

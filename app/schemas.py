@@ -405,8 +405,7 @@ class CourseScores(BaseModel):
     table: list[dict[str, str]] = Field(description="The score table as shown: column title -> value, empty cells kept as `\"\"`.")
     components: list[ScoreComponent] = Field(description="The same data split into name, maximum and score per column, without the total.")
     total: str | None = Field(
-        description="Total (`Toplam`) as shown on the site. It leaves out the final exam, and the site still prints a `Davamiyyət` "
-        "column although attendance no longer counts for points. Take the final score from the scores page."
+        description="Total (`Toplam`) as shown on the site. It leaves out the final exam. Take the final score from the scores page."
     )
     notes: list[str] = Field(description="Remarks printed under the table.")
 

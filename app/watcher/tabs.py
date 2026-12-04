@@ -18,7 +18,6 @@ from .notify import Message, esc, hl
 
 log = logging.getLogger(__name__)
 
-ATTENDANCE = re.compile(r"davamiyy", re.I)
 SUM_OF_EXAMS = re.compile(r"məşğələ|meshghele|mesgele", re.I)
 
 UNREADABLE = (requests.RequestException, courses.CourseNotFound)
@@ -103,8 +102,7 @@ def find_score_changes(previous: list[dict], current: list[dict]) -> list[ScoreC
     """Scores that are shown now and differ from the last check: quiz 1, midterm, quiz 2, individual work and the total.
 
     A score that disappears is not reported. A course seen for the first time is skipped, and so are the exams of a
-    course whose last snapshot did not have them yet. The `Məşğələ` sum is only reported when no exam score is known, and
-    `Davamiyyət` never, since attendance gives no points.
+    course whose last snapshot did not have them yet. The `Məşğələ` sum is only reported when no exam score is known.
     """
     before = {entry["lec_open_idx"]: entry for entry in previous}
     changes = []
@@ -125,7 +123,7 @@ def find_score_changes(previous: list[dict], current: list[dict]) -> list[ScoreC
         old_scores = {component["name"]: component["score"] for component in known["components"]}
         for component in entry["components"]:
             name = component["name"]
-            if ATTENDANCE.search(name) or (named_exams and SUM_OF_EXAMS.search(name)):
+            if named_exams and SUM_OF_EXAMS.search(name):
                 continue
             old, new = old_scores.get(name), component["score"]
             if new is None or new == old:

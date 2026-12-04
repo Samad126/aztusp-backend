@@ -153,6 +153,7 @@ ATTEND_MARKS = {"ie": "present", "qb": "absent", "nd": "not_entered"}
 
 SEND_VIEW = re.compile(r"send_view\(\s*['\"]?([^'\")\s]+)")
 # `Məşğələ` is quiz 1 + midterm + quiz 2 = 40 points. Some courses still print an outdated maximum (e.g. `Məşğələ(30)`).
+ATTENDANCE_COLUMN = re.compile(r"davamiyy", re.I)
 MESGELE = re.compile(r"məşğələ", re.I)
 MESGELE_MAX = "40"
 SCORE_LABEL = re.compile(r"^(.*?)\s*\(\s*(\d+(?:[.,]\d+)?)\s*\)$")
@@ -269,6 +270,10 @@ def course_scores(scraper: SiteScraper, lec_open_idx: str, listing: list[dict] |
 
     table = content.select_one("table#toplam_score") or _find_score_table(content)
     grid = _score_grid(table) if table else []
+    # `Davamiyyət` is a leftover column: attendance no longer gives points, so there is no such score.
+    if grid:
+        keep = [i for i, label in enumerate(grid[0]) if not ATTENDANCE_COLUMN.search(label)]
+        grid = [[row[i] for i in keep if i < len(row)] for row in grid]
     result["table"] = [{_clean(label): value for label, value in zip(grid[0], row)} for row in grid[1:]]
     if len(grid) >= 2:
         for label, value in zip(grid[0], grid[1]):

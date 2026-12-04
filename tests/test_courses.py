@@ -178,24 +178,21 @@ def test_loose_header_with_only_the_empty_state_has_no_items():
 def test_scores_keep_every_cell_including_zero_and_empty():
     page = courses.course_scores(FakeScraper(), "7")
     assert page["url"].endswith("/studies/lecture_score.php?lec_open_idx=7&lecture_code=MA1&sem_code=S2")
-    assert page["table"] == [{"sərbəst iş(10)": "7", "Məşğələ(30)": "0", "Davamiyyət": "", "Toplam": "7"}]
+    assert page["table"] == [{"sərbəst iş(10)": "7", "Məşğələ(30)": "0", "Toplam": "7"}]
     assert page["components"] == [
         # The raw table keeps the portal's outdated `(30)`; the component uses the real 40 (quiz 1 + midterm + quiz 2).
         {"name": "sərbəst iş", "max": "10", "score": "7"},
         {"name": "Məşğələ", "max": "40", "score": "0"},
-        {"name": "Davamiyyət", "max": None, "score": None},
     ]
     assert page["total"] == "7"
     assert page["notes"] == ["*Qeyd: Məşğələ balının görünməsi üçün minimum 3 qiymət olmalıdır."]
 
 
-def test_an_empty_score_cell_is_no_score_and_a_zero_shown_as_text_is_one(monkeypatch):
-    # Some courses leave Davamiyyət empty (only a hidden input), others show 0 as text.
-    monkeypatch.setitem(TAB_PAGES, "lecture_score", SCORES.replace('<td><input type="hidden" value="0"></td>', '<td><font color="">0</font></td>', 1))
+def test_the_attendance_column_is_left_out_because_it_gives_no_points():
+    page = courses.course_scores(FakeScraper(), "7")
 
-    components = courses.course_scores(FakeScraper(), "7")["components"]
-
-    assert components[-1] == {"name": "Davamiyyət", "max": None, "score": "0"}
+    assert [c["name"] for c in page["components"]] == ["sərbəst iş", "Məşğələ"]
+    assert all("Davamiyyət" not in row for row in page["table"])
 
 
 def test_attendance_returns_header_legend_sessions_and_every_student():
