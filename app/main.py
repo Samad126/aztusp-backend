@@ -57,6 +57,7 @@ async def lifespan(app: FastAPI):
     get_timetable_source()
     yield
 
+print('test')
 
 app = FastAPI(
     lifespan=lifespan,
