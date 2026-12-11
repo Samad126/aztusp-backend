@@ -31,16 +31,13 @@ EMPTY = {
     "pairs": {},
     "totals": {},
     "sections": {"semesters": []},
-    "grids": [],
     "fields": {},
 }
 SESSIONS = [
     {"day": "monday", "time": "9:00-10:20", "week": "lower", "course": "Chem", "type": "lecture", "room": "1-01", "teacher": "Ali"},
     {"day": "friday", "time": "9:00-10:20", "week": "upper", "course": "Physics", "type": "lab", "room": "2-02", "teacher": "Ali"},
 ]
-CARD = {"type": "lecture", "week": "both", "course": "Chem", "teacher": "Ali", "room": "1-01"}
-GRID = {"times": ["9:00-10:20"], "days": [{"day": "monday", "lessons": [{"time": "9:00-10:20", "cards": [CARD]}]}]}
-LESSONS = Lessons(sessions=SESSIONS, grid=GRID)
+LESSONS = Lessons(sessions=SESSIONS)
 
 
 def no_search(*args, **kwargs):
@@ -85,7 +82,6 @@ def test_timetable_has_the_page_shape(monkeypatch):
         "pairs": {},
         "totals": {},
         "sections": {"semesters": [{"title": "M2 Dərs cədvəli", "rows": SESSIONS}]},
-        "grids": [],
         "fields": {},
     }
     SchedulePage.model_validate(result)
@@ -133,26 +129,6 @@ def test_both_weeks_are_one_block(monkeypatch):
     SchedulePage.model_validate(result)
 
 
-def test_grid_view_fills_grids_and_leaves_sections_empty(monkeypatch):
-    monkeypatch.setattr(courses, "student_groups", lambda scraper: ["M2"])
-    monkeypatch.setattr(channel, "search", lambda source, groups: found_m2())
-
-    result = service.read_timetable(SCRAPER, SOURCE, "grid")
-
-    assert result["sections"]["semesters"] == []
-    assert result["grids"] == [{"title": "M2 Dərs cədvəli", **GRID}]
-    SchedulePage.model_validate(result)
-
-
-def test_list_view_leaves_grids_empty(monkeypatch):
-    monkeypatch.setattr(courses, "student_groups", lambda scraper: ["M2"])
-    monkeypatch.setattr(channel, "search", lambda source, groups: found_m2())
-
-    result = service.read_timetable(SCRAPER, SOURCE)
-
-    assert result["grids"] == []
-
-
 def test_a_private_channel_post_is_linked_by_its_id(monkeypatch):
     private = TimetableSource(channel="-1004368645921", api_id=1, api_hash="hash", session=SESSION)
     monkeypatch.setattr(courses, "student_groups", lambda scraper: ["M2"])
@@ -181,19 +157,6 @@ def test_schedule_endpoint_answers_with_the_timetable(api):
     body = response.json()
     assert body["url"] == "https://t.me/aztu_timetable/7"
     assert body["sections"]["semesters"] == [{"title": "M2 Dərs cədvəli", "rows": SESSIONS}]
-
-
-def test_schedule_endpoint_grid_view(api):
-    response = api.get("/api/v1/me/schedule?view=grid")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["sections"]["semesters"] == []
-    assert body["grids"] == [{"title": "M2 Dərs cədvəli", **GRID}]
-
-
-def test_schedule_endpoint_rejects_an_unknown_view(api):
-    assert api.get("/api/v1/me/schedule?view=table").status_code == 422
 
 
 def test_from_env_is_off_when_nothing_is_set(monkeypatch):

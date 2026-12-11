@@ -8,9 +8,8 @@ The university runs two weeks in turn, alt həftə and üst həftə. In a weekda
 həftə, a card in the bottom half is alt həftə, and a card that fills the whole block is in both weeks. The two weeks are
 merged into one set of lessons: each card says which week it is in.
 
-The lessons come in two layouts, both from the same cards: `sessions` has one row per card, and `grid` is the university's
-layout, one row per weekday with a cell per lesson time that lists the cards in it. Both use the same values: weekdays in
-English lowercase, the type as `lecture` or `lab`, and the week as `lower` (alt), `upper` (üst) or `both`.
+The lessons are `sessions`, one row per card, with weekdays in English lowercase, the type as `lecture` or `lab`, and the
+week as `lower` (alt), `upper` (üst) or `both`. The app lays them out as a list or a grid itself.
 
 The export writes ə as '?', so a '?' is read as ə: as Ə where its word is capitalised (a name, the start of a subject, or a
 word in capitals). The export does not mark ş, ç, ı or ğ, so those come out as plain letters (masin for maşın) and stay
@@ -41,13 +40,11 @@ TIME = re.compile(r"^\d{1,2}:\d{2}-\d{1,2}:\d{2}")
 ROOM_END = re.compile(r"\s*(?P<room>\d-[\w-]+)$")  # closes a card, e.g. "5-K-401"
 KIND_END = re.compile(r"\s*(?<!\w)(?P<kind>[MS])$")  # the type letter, which comes before the room or ends a cramped card
 KINDS = {"M": "lecture", "S": "lab"}  # what the type letter means
-CARD_KEYS = ("type", "week", "course", "teacher", "room")  # what a card holds in the grid
 
 
 @dataclass(frozen=True)
 class Lessons:
-    sessions: list[dict[str, str]]  # the list layout: one row per session, in weekday and lesson order
-    grid: dict  # the grid layout: the lesson times, and a row per weekday (see `_grid`)
+    sessions: list[dict[str, str]]  # one row per session, in weekday and lesson order
 
 
 class _Card(NamedTuple):
@@ -69,7 +66,7 @@ class TimetablePdf:
         return _code(group) in self._pages
 
     def lessons(self, group: str) -> Lessons | None:
-        """The group's lessons from both weeks, in both layouts. None when the group has no lessons in this PDF.
+        """The group's lessons from both weeks. None when the group has no lessons in this PDF.
 
         A group can have more than one page with its code; their lessons are merged.
         """
@@ -96,8 +93,8 @@ def _page_titles(data: bytes) -> list[str]:
     return titles
 
 
-def _page_lessons(page) -> tuple[list[str], list[_Card]] | None:
-    """The lesson times of a page's timetable, and its cards. None when the page has no cards."""
+def _page_lessons(page) -> list[_Card] | None:
+    """The cards of a page's timetable. None when the page has no cards."""
     for table in page.find_tables():
         raw = table.extract()
         cells = [[_clean(cell) for cell in row] for row in raw]
@@ -133,7 +130,7 @@ def _page_lessons(page) -> tuple[list[str], list[_Card]] | None:
                 }
                 cards.append(_Card((day, _start_minutes(time)), session))
         if cards:
-            return list(times.values()), cards
+            return cards
     return None
 
 
@@ -193,36 +190,10 @@ def _weeks_of(box, block) -> tuple[str, ...]:
     return ("ust",) if (top + bottom) / 2 < middle else ("alt",)
 
 
-def _lessons(pages: list[tuple[list[str], list[_Card]]]) -> Lessons:
-    """The lessons of all the group's pages, in both layouts."""
-    slots = sorted({time for times, _ in pages for time in times}, key=_start_minutes)
-    cards = sorted((card for _, page_cards in pages for card in page_cards), key=lambda card: card.order)
-    return Lessons(sessions=[card.session for card in cards], grid=_grid(cards, slots))
-
-
-def _grid(cards: list[_Card], slots: list[str]) -> dict:
-    """The university's layout: the lesson times across the top, and a row per weekday. Each cell lists the cards of that
-    lesson, from both weeks; a card says which week it is in."""
-    return {
-        "times": slots,
-        "days": [
-            {
-                "day": day,
-                "lessons": [
-                    {
-                        "time": time,
-                        "cards": [
-                            {key: card.session[key] for key in CARD_KEYS}
-                            for card in cards
-                            if card.order[0] == index and card.session["time"] == time
-                        ],
-                    }
-                    for time in slots
-                ],
-            }
-            for index, day in enumerate(DAYS)
-        ],
-    }
+def _lessons(pages: list[list[_Card]]) -> Lessons:
+    """The lessons of all the group's pages."""
+    cards = sorted((card for page in pages for card in page), key=lambda card: card.order)
+    return Lessons(sessions=[card.session for card in cards])
 
 
 def _start_minutes(time: str) -> int:

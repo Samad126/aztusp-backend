@@ -46,7 +46,7 @@ raw OpenAPI document is at `/openapi.json`.
 | `GET` | `/health` | – | Health check (unversioned) |
 | `GET` | `/api/v1/me/profile` | ✔ | Student profile |
 | `GET` | `/api/v1/me/scores` | ✔ | Scores and semester results |
-| `GET` | `/api/v1/me/schedule` | ✔ | Lecture timetable, read from the schedule channel's PDFs: `?view=list` (default) fills `sections`, `?view=grid` fills `grids`. Empty when none is found. See [Timetable](#timetable) |
+| `GET` | `/api/v1/me/schedule` | ✔ | Lecture timetable, read from the schedule channel's PDFs: one row per session in `sections`. Empty when none is found. See [Timetable](#timetable) |
 | `GET` | `/api/v1/me/notices` | ✔ | Notices |
 | `POST` | `/api/v1/me/password` | ✔ | Change the site password through the profile page's change modal. Returns `changed`, `url` and `messages` |
 | `PUT` | `/api/v1/me/photo` | ✔ | Upload or replace the profile photo (JPEG, PNG or WebP as the raw request body, 10 MB at most) |
@@ -150,20 +150,15 @@ Copy [.env.example](.env.example) to `.env`.
 
 `GET /me/schedule` reads the student's timetable from a Telegram channel that posts timetable PDFs. It takes the student's
 group codes from their course names (`Math [M1]` gives `M1`), reads the newest PDFs for those groups, and returns them in
-one of two views, chosen with `?view=`:
+`sections`: one row per session (`day`, `time`, `week`, `course`, `type`, `room`, `teacher`). `day` is `monday` to `friday`,
+`type` is `lecture` or `lab`, and `week` is `upper` (üst həftə), `lower` (alt həftə) or `both`. The web app lays these rows
+out as a list or a grid itself, so one request serves both views.
 
-- `list` (default) fills `sections`: one row per session (`day`, `time`, `week`, `course`, `type`, `room`, `teacher`), with the
-  same values as the grid: `day` is `monday` to `friday`, `type` is `lecture` or `lab`, and `week` is `upper`, `lower` or `both`.
-- `grid` fills `grids`: one grid per group, shaped for a card layout. `times` are the columns, and each `days[]` entry is a
-  weekday row (`monday` to `friday`) whose `lessons[]` has one cell per time, with that lesson's `cards`. A card has `type`
-  (`lecture` or `lab`), `week` (`upper` for üst həftə, `lower` for alt həftə, `both` when every week), `course`, `teacher`
-  and `room`.
-
-Both weeks are in one block per group, so a student sees one table. Both views come from the same PDF. The course, teacher and
+Both weeks are in one block per group, so a student sees one table. The course, teacher and
 room keep the export's text, except that its `?` is read as `ə` (or `Ə` at the start of a name). The export has lost ş, ç, ı
 and ğ, so those stay as plain letters, for example `masin`. `url` points at the channel post. The PDFs need one page per
 group, laid out like the aSc export: the group code above a grid with the times across the top and the weekdays down the
-side. When no timetable is found, `sections` and `grids` are empty and `url` is empty.
+side. When no timetable is found, `sections` is empty and `url` is empty.
 
 | Variable | Description |
 |---|---|

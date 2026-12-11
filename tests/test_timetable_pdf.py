@@ -65,22 +65,8 @@ def session(day, time, course, kind="M", room="1-01", teacher="Ali Veliyev", wee
     }
 
 
-def grid_card(teacher: str, course: str, kind: str = "M", room: str = "1-01", week: str = BOTH) -> dict[str, str]:
-    return {"type": TYPES.get(kind, ""), "week": week, "course": course, "teacher": teacher, "room": room}
-
-
 def sessions_of(data: bytes, group: str):
     return TimetablePdf(data).lessons(group).sessions
-
-
-def grid_of(data: bytes, group: str):
-    return TimetablePdf(data).lessons(group).grid
-
-
-def cards_in(data: bytes, group: str, day: str, time: str):
-    """The cards in one cell of the grid: the weekday's row, at the lesson time."""
-    row = next(row for row in grid_of(data, group)["days"] if row["day"] == day)
-    return next(lesson["cards"] for lesson in row["lessons"] if lesson["time"] == time)
 
 
 def test_both_weeks_are_one_list_and_each_session_says_its_week():
@@ -156,7 +142,6 @@ def test_schwa_is_capital_only_where_the_word_is_capitalised():
         "monday", "9:00-10:20", "Kriptoqrafiyanin əsaslari", "S", "2-01", "Əliyeva Nailə"
     )
     assert sessions_of(data, "M2")[0] == session("monday", "9:00-10:20", "Əsasli riyaziyyat", "M", "2-02", "GÖVHƏR Musa")
-    assert cards_in(data, "M1", "monday", "9:00-10:20") == [grid_card("Əliyeva Nailə", "Kriptoqrafiyanin əsaslari", "S", "2-01")]
 
 
 def test_a_cramped_card_with_no_room_still_has_its_type_letter():
@@ -219,45 +204,7 @@ def test_a_weekday_it_does_not_know_is_left_out():
     assert "Lost" not in [row["course"] for row in lessons]
 
 
-def test_grid_has_a_row_per_weekday_in_english_and_a_cell_per_lesson_time():
-    data = timetable_pdf(
-        (
-            "M1",
-            grid(
-                [
-                    ("Bazar ertesi", [[card("Aslanov Ramin", "Database", "M", "5-410"), "", ""]]),
-                    ("Cume", [["", "", card("Ali Veliyev", "Bio", "S", "2-02")]]),
-                ]
-            ),
-        )
-    )
-    grid_layout = grid_of(data, "M1")
-
-    assert grid_layout["times"] == TIMES
-    assert [row["day"] for row in grid_layout["days"]] == DAYS
-    for row in grid_layout["days"]:
-        assert [lesson["time"] for lesson in row["lessons"]] == TIMES
-
-
-def test_grid_cell_holds_its_cards_with_type_week_teacher_and_room():
-    data = timetable_pdf(
-        (
-            "M1",
-            grid(
-                [
-                    ("Bazar ertesi", [[card("Aslanov Ramin", "Database", "M", "5-410"), "", ""]]),
-                    ("Cume", [["", "", card("Ali Veliyev", "Bio", "S", "2-02")]]),
-                ]
-            ),
-        )
-    )
-
-    assert cards_in(data, "M1", "monday", "9:00-10:20") == [grid_card("Aslanov Ramin", "Database", "M", "5-410")]
-    assert cards_in(data, "M1", "friday", "12:00-13:20") == [grid_card("Ali Veliyev", "Bio", "S", "2-02")]
-    assert cards_in(data, "M1", "friday", "9:00-10:20") == []
-
-
-def test_grid_cards_say_which_week_they_are_in():
+def test_a_card_in_half_a_block_is_in_that_week_only():
     data = timetable_pdf(
         (
             "M1",
@@ -265,11 +212,13 @@ def test_grid_cards_say_which_week_they_are_in():
         )
     )
 
-    assert cards_in(data, "M1", "wednesday", "10:30-11:50") == [grid_card("Kazimov Nail", "Chemistry", "S", "2-01", week=UPPER)]
-    assert cards_in(data, "M1", "wednesday", "12:00-13:20") == [grid_card("Kazimov Nail", "Physics", "M", "2-02", week=LOWER)]
+    assert [(row["time"], row["course"], row["week"]) for row in sessions_of(data, "M1")] == [
+        ("10:30-11:50", "Chemistry", UPPER),
+        ("12:00-13:20", "Physics", LOWER),
+    ]
 
 
-def test_grid_cell_holds_every_card_of_its_lesson_in_order():
+def test_every_card_of_one_lesson_is_kept_in_order():
     data = timetable_pdf(
         (
             "M1",
@@ -288,9 +237,9 @@ def test_grid_cell_holds_every_card_of_its_lesson_in_order():
             ),
         )
     )
-    cell = cards_in(data, "M1", "friday", "9:00-10:20")
+    lessons = sessions_of(data, "M1")
 
-    assert [(item["course"], item["week"]) for item in cell] == [
+    assert [(row["course"], row["week"]) for row in lessons] == [
         ("Bio", UPPER),
         ("Art", UPPER),
         ("Chem", LOWER),

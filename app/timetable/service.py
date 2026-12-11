@@ -1,13 +1,11 @@
 """What `GET /me/schedule` returns: the student's timetable, read from the schedule channel's PDFs.
 
-The answer is a `SchedulePage`. The timetable is one block per group, with both weeks in it. It comes in two layouts,
-chosen with `view`: `list` fills `sections` with one row per session, and `grid` fills `grids` with the university's
-layout, a row per weekday and a cell per lesson time that lists its cards. `url` is the channel post the timetable came
-from. When no timetable is found, the lists are empty and `url` is empty.
+The answer is a `SchedulePage`. The timetable is one block per group in `sections`, with both weeks in it and one row
+per session; the app lays it out as a list or a grid. `url` is the channel post the timetable came from. When no
+timetable is found, the list is empty and `url` is empty.
 """
 
 import logging
-from typing import Literal
 
 from ..scraping import courses
 from ..scraping.client import SiteScraper
@@ -16,10 +14,7 @@ from .config import TimetableSource
 
 log = logging.getLogger(__name__)
 
-ScheduleView = Literal["list", "grid"]
-
-
-def read_timetable(scraper: SiteScraper, source: TimetableSource | None, view: ScheduleView = "list") -> dict:
+def read_timetable(scraper: SiteScraper, source: TimetableSource | None) -> dict:
     if source is None:
         return _empty()
 
@@ -44,8 +39,7 @@ def read_timetable(scraper: SiteScraper, source: TimetableSource | None, view: S
         "tables": {},
         "pairs": {},
         "totals": {},
-        "sections": {"semesters": [] if view == "grid" else _blocks(found)},
-        "grids": _grids(found) if view == "grid" else [],
+        "sections": {"semesters": _blocks(found)},
         "fields": {},
     }
 
@@ -58,7 +52,6 @@ def _empty() -> dict:
         "pairs": {},
         "totals": {},
         "sections": {"semesters": []},
-        "grids": [],
         "fields": {},
     }
 
@@ -66,8 +59,3 @@ def _empty() -> dict:
 def _blocks(found: list[channel.FoundGroup]) -> list[dict]:
     """One block per group, with both weeks in its rows; each row says which week it is in."""
     return [{"title": f"{hit.group} Dərs cədvəli", "rows": hit.lessons.sessions} for hit in found]
-
-
-def _grids(found: list[channel.FoundGroup]) -> list[dict]:
-    """One grid per group, with both weeks in its cells; each card says which week it is in."""
-    return [{"title": f"{hit.group} Dərs cədvəli", **hit.lessons.grid} for hit in found]

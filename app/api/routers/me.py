@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -78,22 +78,13 @@ for _resource, (_target, _summary, _model) in PAGES.items():
     responses={**UNAUTHORIZED, **SITE_DOWN},
 )
 def read_schedule(
-    view: timetable.ScheduleView = Query(
-        "list",
-        description=(
-            "How the timetable is laid out, with both weeks in it. `list` fills `sections`: one row per session "
-            "(`day`, `time`, `week`, `course`, `type`, `room`, `teacher`). `grid` fills `grids`: one per group, a row per "
-            "weekday (`monday` to `friday`) and a cell per lesson time, the cards in each cell with `type` (`lecture` or `lab`), "
-            "`week` (`upper` for üst həftə, `lower` for alt həftə, `both` when every week), `course`, `teacher` and `room`."
-        ),
-    ),
     scraper: SiteScraper = Depends(current_scraper),
     source: TimetableSource | None = Depends(get_timetable_source),
 ):
     """The student's timetable, read from the timetable PDFs posted to the schedule channel. The student's groups are read
     from their course names on the university dashboard, and the newest PDFs are searched for those groups. `url` is the
     channel post the timetable came from, or empty when none is found. Without a channel configured, the timetable is empty."""
-    return timetable.read_timetable(scraper, source, view)
+    return timetable.read_timetable(scraper, source)
 
 
 NOTICE_ID = Path(pattern=r"^\d{1,12}$", description="Notice `id` from `GET /me/notices`.")
