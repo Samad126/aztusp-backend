@@ -59,9 +59,10 @@ def problem() -> str | None:
             return (
                 f"Push of {REPO.name} refused: the commits being pushed ({upstream}..HEAD) don't bump the version "
                 f"in {path} (now `{current}`).\n"
-                "Bump it in its own commit first, then push again:\n"
+                "Bump it in the commit that makes the change, not in a separate commit (`git commit --amend` if that\n"
+                "commit isn't pushed yet), then push again:\n"
                 "- patch (x.y.Z) for fixes, minor (x.Y.0) for new features, major (X.0.0) for breaking API changes;\n"
-                f"- one line in {path}, commit message like the earlier ones: `git log --oneline -- {path}`;\n"
+                f"- one line in {path};\n"
                 "- a backend bump: also update the API version the frontend README names (Frontend/README.md).\n"
                 "Docs-only and .claude/-only pushes need no bump."
             )
