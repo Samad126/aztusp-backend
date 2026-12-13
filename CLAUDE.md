@@ -31,6 +31,11 @@ FastAPI service that signs in to the AzTU student portal as the user and returns
   `Kollokvium1`); `grades.task_slot_scores` adds every midterm-named task into the midterm slot.
 - Letter scale (AzTU rules): <51 F, 51-60 E, 61-70 D, 71-80 C, 81-90 B, 91-100 A.
 
+## Versioning
+- The API version is `version=` in `app/main.py`. Every push that changes code bumps it in its own commit: patch for
+  fixes, minor for new features, major for breaking API changes; then update the API version `Frontend/README.md` names.
+  The PreToolUse hook `.claude/hooks/require_version_bump.py` refuses a `git push` without it (docs/.claude-only pushes are exempt).
+
 ## Secrets and safety
 - `.env`, `cookies.txt` and `*.db` hold real credentials and sessions. Never print, commit or paste them.
   Use `UNI_USER` / `UNI_PASS` from `.env` only for read-only probes, and keep probe output free of secrets.

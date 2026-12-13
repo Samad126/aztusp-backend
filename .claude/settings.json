@@ -20,6 +20,10 @@
       {
         "matcher": "Edit|Write",
         "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect_files.py\"" }]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/require_version_bump.py\"", "statusMessage": "Checking the version bump" }]
       }
     ],
     "PostToolUse": [
