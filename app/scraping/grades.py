@@ -70,11 +70,19 @@ def task_slot_scores(scraper: SiteScraper, idx: str, listing: list[dict]) -> dic
     points = courses.task_scores(scraper, idx, [item["id"] for item in listed])
     quizzes_seen = 0
     unnamed = []
+    midterm_parts: list[str | None] = []
     for item in listed:
         kind = (item.get("task_type") or "").lower()
         if "məşğələ" not in kind and "seminar" not in kind:
             continue
         slot = classify(item.get("subject", ""), quizzes_seen)
+        # Some teachers split the 20-point midterm into two 10-point colloquiums (`Kollokvium`, `Kollokvium1`):
+        # both are the midterm, so they add up instead of the second one taking a quiz slot.
+        if slot == "midterm":
+            midterm_parts.append(points.get(item["id"]))
+            graded = [n for n in map(_number, midterm_parts) if n is not None]
+            slots["midterm"] = _fmt(sum(graded)) if graded else None
+            continue
         if slot is None or slots[slot] is not None:
             unnamed.append(item)
             continue

@@ -27,6 +27,8 @@ FastAPI service that signs in to the AzTU student portal as the user and returns
   scores with `GET /studies/lecture_task_ajax2.php?lec_open_idx=..&t_idx_arr[]=..` -> `{"rows":[{"t_idx","score"}]}`.
 - The course score table (`Cari müvəffəqiyyət`) only has totals: `sərbəst iş`, `Məşğələ` (quizzes + midterm), `Davamiyyət`.
 - Grading order: Quiz 1 -> Midterm -> Quiz 2 -> Individual work -> Final (50 pts before the exam: 10 + 20 + 10 + 10, attendance gives none; 50 for the exam).
+- Some courses split the 20-point midterm into two 10-point colloquiums (e.g. Tədqiqat metodları: `Kollokvium` +
+  `Kollokvium1`); `grades.task_slot_scores` adds every midterm-named task into the midterm slot.
 - Letter scale (AzTU rules): <51 F, 51-60 E, 61-70 D, 71-80 C, 81-90 B, 91-100 A.
 
 ## Secrets and safety
