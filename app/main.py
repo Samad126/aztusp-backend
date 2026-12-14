@@ -30,7 +30,7 @@ Lets each student sign in with **their own** university account, read their data
 
 ## Privacy
 
-* Your site password is kept **encrypted** from the login onward, so change notifications can sign in every 30 minutes and check your scores. A new login replaces it. Logging out and turning notifications off keep it.
+* Your site password is kept **encrypted** from the login onward, so change notifications can sign in every 30 minutes (not between 00:00 and 09:00) and check your scores. A new login replaces it. Logging out and turning notifications off keep it.
 * Your email, watched fields, last results and Telegram chat are kept only while notifications are on. Turning them off deletes the email and results (the Telegram link stays until you disconnect it). Logging out does not change them.
 * Only the resulting site session cookies are kept, **encrypted** in the database. Logging out of the last device also signs out of the university dashboard and SSO, and drops those cookies.
 * Your profile photo is kept until you replace or delete it. Logging out keeps it.
@@ -69,7 +69,7 @@ app = FastAPI(
     title="AZTUSP Backend",
     summary="Per-user scraping API for the university student portal.",
     description=DESCRIPTION,
-    version="9.1.15",
+    version="9.2.0",
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=TAGS,
 )

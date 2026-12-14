@@ -277,8 +277,9 @@ as Docker starts at boot. Check that once with `sudo systemctl enable docker`, a
 ## Grade watcher
 
 `python -m app.watcher` checks every student who turned change notifications on, every `WATCH_INTERVAL_MINUTES`
-(default 30). For each student it signs in with their saved password, reads what they watch, and sends an email and/or
-a Telegram message when something changes. The first check only records the current state, so nothing old is announced.
+(default 30), except from 00:00 until 09:00 Baku time, when nothing is posted and a message would wake the student. Runs
+stay on a fixed grid (09:00, 09:30, ... 23:30), so a slow run does not push the next ones back. For each student it signs in with their saved password, reads what they
+watch, and sends an email and/or a Telegram message when something changes. The first check only records the current state, so nothing old is announced.
 
 What a student can watch (`PUT /api/v1/me/notifications`):
 
@@ -356,6 +357,7 @@ Shared settings (in `.env`, used for every student):
 | Variable | Description |
 |---|---|
 | `WATCH_INTERVAL_MINUTES` | Minutes between checks (default `30`) |
+| `WATCH_QUIET_START`, `WATCH_QUIET_END`, `WATCH_TIMEZONE` | No checks from the start hour until the end hour (0-23) in that time zone. Defaults `0`, `9`, `Asia/Baku`. Equal hours turn it off |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | The mail account that sends emails. Port 587 uses STARTTLS, 465 uses SSL |
 | `TELEGRAM_BOT_TOKEN` | Token of the bot. The watcher uses it to answer link messages and send messages |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@`. The API uses it to build the link |

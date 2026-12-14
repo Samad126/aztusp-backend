@@ -5,14 +5,20 @@ Students' own emails and Telegram chat ids are not here; each student saves them
 
 import os
 from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..config import ConfigError
+from .schedule import QuietHours
 
 WATCHABLE_FIELDS = ("final_score", "grade")
 DEFAULT_FIELDS = ("final_score", "grade")
 # Watched as one: choosing either watches both, and a change to either is sent with both.
 RESULT_PAIR = ("final_score", "grade")
 DEFAULT_INTERVAL_MINUTES = 30
+# No checks from 00:00 until 09:00 in this time zone: nothing is posted then, and a message would wake the student.
+DEFAULT_QUIET_START = 0
+DEFAULT_QUIET_END = 9
+DEFAULT_TIMEZONE = "Asia/Baku"
 DEFAULT_FRONTEND_URL = "https://aztu.alakbaroff.com"
 
 
@@ -40,6 +46,7 @@ class WatcherSettings:
     smtp: SmtpSettings | None
     telegram_bot_token: str | None = field(default=None, repr=False)
     frontend_url: str = DEFAULT_FRONTEND_URL  # AZTUSP, where the links in a message open; no trailing slash
+    quiet: QuietHours = QuietHours(DEFAULT_QUIET_START, DEFAULT_QUIET_END, ZoneInfo(DEFAULT_TIMEZONE))
 
     @classmethod
     def from_env(cls) -> "WatcherSettings":
@@ -47,6 +54,7 @@ class WatcherSettings:
         if minutes < 1:
             raise ConfigError("WATCH_INTERVAL_MINUTES must be at least 1")
 
+        quiet = _quiet_from_env()
         smtp = _smtp_from_env()
         token = _env("TELEGRAM_BOT_TOKEN") or None
         if smtp is None and token is None:
@@ -55,11 +63,24 @@ class WatcherSettings:
                 "TELEGRAM_BOT_TOKEN for Telegram, or both"
             )
         frontend_url = (_env("FRONTEND_URL") or DEFAULT_FRONTEND_URL).rstrip("/")
-        return cls(interval_seconds=minutes * 60, smtp=smtp, telegram_bot_token=token, frontend_url=frontend_url)
+        return cls(interval_seconds=minutes * 60, smtp=smtp, telegram_bot_token=token, frontend_url=frontend_url, quiet=quiet)
 
 
 def _env(key: str, default: str = "") -> str:
     return os.getenv(key, default).strip()
+
+
+def _quiet_from_env() -> QuietHours:
+    start = int(_env("WATCH_QUIET_START", str(DEFAULT_QUIET_START)))
+    end = int(_env("WATCH_QUIET_END", str(DEFAULT_QUIET_END)))
+    if not (0 <= start <= 23 and 0 <= end <= 23):
+        raise ConfigError("WATCH_QUIET_START and WATCH_QUIET_END must be hours from 0 to 23")
+    name = _env("WATCH_TIMEZONE", DEFAULT_TIMEZONE)
+    try:
+        tz = ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ConfigError(f"WATCH_TIMEZONE {name!r} is not a time zone name") from None
+    return QuietHours(start, end, tz)
 
 
 def _smtp_from_env() -> SmtpSettings | None:

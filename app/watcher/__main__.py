@@ -1,6 +1,6 @@
 """Run the watcher: `python -m app.watcher`.
 
-Every WATCH_INTERVAL_MINUTES it signs in as each student who turned change notifications on, reads their
+Every WATCH_INTERVAL_MINUTES (and not from 00:00 until 09:00 Baku time) it signs in as each student who turned change notifications on, reads their
 scores, attendance, individual work and course scores, and sends an email and/or Telegram message when
 something a student watches changes. Students turn notifications on through the API, and connect Telegram with a link (see
 /api/v1/me/telegram/link). While it runs, it also answers the bot's /start messages so those links connect.
@@ -14,6 +14,7 @@ import argparse
 import logging
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 from ..config import Settings
 from ..db import UserStore
@@ -21,6 +22,7 @@ from ..observability import setup as setup_logging
 from .checker import Watcher
 from .config import WatcherSettings
 from .notify import notify, plain_message
+from .schedule import first_run, next_run
 from .telegram import TelegramLinker
 
 
@@ -52,15 +54,21 @@ def main(argv: list[str] | None = None) -> None:
         threading.Thread(target=linker.run_forever, name="telegram-links", daemon=True).start()
         log.info("Listening for Telegram link messages")
 
-    minutes = watcher_settings.interval_seconds // 60
-    log.info("Checking every %s minutes", minutes)
+    interval = timedelta(seconds=watcher_settings.interval_seconds)
+    quiet = watcher_settings.quiet
+    log.info("Checking every %s minutes, not from %02d:00 until %02d:00 (%s)", interval // timedelta(minutes=1), quiet.start, quiet.end, quiet.tz)
+    planned = first_run(datetime.now(timezone.utc), quiet)
     while True:
+        wait = (planned - datetime.now(timezone.utc)).total_seconds()
+        if wait > 0:
+            log.info("Next check at %s", planned.astimezone(quiet.tz).strftime("%Y-%m-%d %H:%M"))
+            time.sleep(wait)
         try:
             watcher.check_all()
         except Exception:
             # Keep running through database and portal trouble; the next run tries again.
-            log.exception("Check run failed, trying again in %s minutes", minutes)
-        time.sleep(watcher_settings.interval_seconds)
+            log.exception("Check run failed, trying again at the next start")
+        planned = next_run(planned, datetime.now(timezone.utc), interval, quiet)
 
 
 if __name__ == "__main__":
