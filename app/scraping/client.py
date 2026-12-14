@@ -49,7 +49,7 @@ REJECTED_STATUSES = {400, 401}
 # newsso.aztu.edu.az sends its certificate without the intermediate that issued it. Browsers fetch that intermediate
 # themselves, but requests can't, so it is trusted here too. The chain still has to end at a root in certifi.
 # Remove this and _SsoAdapter once the university serves the full chain.
-SSO_INTERMEDIATE_CA = Path(__file__).with_name("sso_intermediate.pem")
+SSO_INTERMEDIATE_CA = Path(__file__).parent / "certs" / "sso_intermediate.pem"
 
 
 class LoginError(RuntimeError):

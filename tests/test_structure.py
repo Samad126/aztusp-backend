@@ -14,8 +14,7 @@ MAX_LINES = 420  # the longest file today (scraping/client.py) is 407; split a f
 # Each area and the other areas it may import. An area missing here (api) may import anything.
 ALLOWED = {
     "config": set(),
-    "migrations": set(),
-    "db": {"migrations"},
+    "db": set(),
     "schemas": set(),
     "photos": set(),
     "observability": set(),

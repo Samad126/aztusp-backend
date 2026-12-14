@@ -206,9 +206,9 @@ database. Without it they are skipped. CI sets it.
 app/
   main.py            app factory: metadata, error handlers, router mounting under /api/v1
   config.py          environment configuration
-  migrations.py      numbered database migrations (run once each, under a lock, at start-up)
   db/                PostgreSQL store: one UserStore built from accounts (sessions, cookies, passwords), notifications,
-                     telegram and photos; models.py holds the records it returns
+                     telegram and photos; models.py holds the records it returns; migrations.py the numbered schema steps
+                     (run once each, under a lock, at start-up)
   photos.py          profile photo size limit and format check (read from the file's first bytes)
   schemas/           request/response models by area (common, auth, notifications, me, courses); import them from app.schemas
   api/
@@ -226,7 +226,7 @@ app/
     notices.py       notice detail and attachment download
     materials.py     course material detail (text and files) and file download
     tasks.py         course task detail (text, links, files), file download and handing in work
-    sso_intermediate.pem the certificate the SSO host doesn't send, trusted for that host only; remove once it's fixed
+    certs/             sso_intermediate.pem: the certificate the SSO host doesn't send, trusted for that host only; remove once it's fixed
   timetable/         timetable from the channel's PDFs
     service.py       the student's timetable, or an empty one when no channel is set or nothing is found
     channel.py       searches the channel's newest PDFs for the student's groups (Telethon)

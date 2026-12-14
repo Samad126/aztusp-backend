@@ -7,7 +7,7 @@ FastAPI service that signs in to the AzTU student portal as the user and returns
 - `app/api/routers/` – HTTP routes (`me`, `courses`, `auth`, `notifications`, `telegram`, `system`).
 - `app/scraping/` – portal scrapers. `targets.py` (table targets + `FIELD_MAP` label -> key), `courses.py` (course tabs),
   `tasks.py`, `materials.py`, `notices.py`, `grades.py` (current-semester grades table), `client.py` (`SiteScraper`).
-- `app/db/` – the Postgres store (`UserStore`, one mixin per area) and `app/migrations.py` – the numbered schema steps.
+- `app/db/` – the Postgres store (`UserStore`, one mixin per area) and `app/db/migrations.py` – the numbered schema steps.
 - `app/schemas/` – every response model, by area (`common`, `auth`, `notifications`, `me`, `courses`; all importable from `app.schemas`). Add a model here for every new endpoint.
 - `app/watcher/` – background change notifications (email/Telegram). `app/timetable/` – timetable from Telegram PDFs.
 - `tests/` – pytest; scrapers are tested against small HTML fixtures, never the live portal.
@@ -24,7 +24,7 @@ FastAPI service that signs in to the AzTU student portal as the user and returns
 - Comments explain *why* (portal quirks), not what.
 - `tests/test_structure.py` keeps the layers (`db`, `scraping`, `schemas`, `timetable` and `watcher` import only the areas listed there; only `main` imports `api`)
   and caps a file at 420 lines. A failure means split or re-layer the change, not raise the limit.
-- Schema changes are a new numbered step at the end of `MIGRATIONS` in `app/migrations.py` (never edit a released step). Each step runs once, in one
+- Schema changes are a new numbered step at the end of `MIGRATIONS` in `app/db/migrations.py` (never edit a released step). Each step runs once, in one
   transaction under a database lock; `tests/test_migrations.py` shows how to test one.
 
 ## Portal facts learned the hard way

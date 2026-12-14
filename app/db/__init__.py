@@ -7,7 +7,7 @@ import psycopg
 from cryptography.fernet import Fernet
 from psycopg_pool import ConnectionPool
 
-from ..migrations import migrate
+from .migrations import migrate
 from .accounts import MAX_SESSIONS, REFRESH_DAYS, REUSE_GRACE_SECONDS, SESSION_MAX_DAYS, START_PAGES, AccountsMixin
 from .models import NOTIFICATION_COLUMNS, Login, Notifications, Subscription, User
 from .notifications import NotificationsMixin

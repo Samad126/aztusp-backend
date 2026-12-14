@@ -9,9 +9,9 @@ import pytest
 from cryptography.fernet import Fernet
 from psycopg.conninfo import make_conninfo
 
-from app import migrations
+from app.db import migrations
 from app.db import UserStore
-from app.migrations import BASELINE, Migration, migrate
+from app.db.migrations import BASELINE, Migration, migrate
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL not set")
