@@ -21,6 +21,8 @@ FastAPI service that signs in to the AzTU student portal as the user and returns
 - A portal failure must not crash a whole page: catch `requests.RequestException` / `CourseNotFound`, log, carry on.
 - Keep scrapers pure on `BeautifulSoup`; network calls go through `SiteScraper` (`fetch`, `post_page`, `_request`).
 - Comments explain *why* (portal quirks), not what.
+- Schema changes are a new numbered step at the end of `MIGRATIONS` in `app/migrations.py` (never edit a released step). Each step runs once, in one
+  transaction under a database lock; `tests/test_migrations.py` shows how to test one.
 
 ## Portal facts learned the hard way
 - Per-task scores are NOT in the task detail (`30/30` there is the task's maximum). The tasks tab loads the student's

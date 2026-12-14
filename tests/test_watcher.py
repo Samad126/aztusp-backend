@@ -948,6 +948,12 @@ def store():
     store.close()
 
 
+def as_before_migrations(store):
+    """The database as an earlier version left it: no record of which migrations ran, so the next start runs them all."""
+    with store._connect() as db:
+        db.execute("DROP TABLE schema_migrations")
+
+
 def signed_in(store, username, cookies, password):
     login = store.upsert_login(username, cookies, password)
     return store.get_by_session(login.user_id, login.session_id)
@@ -1086,6 +1092,7 @@ def test_absence_snapshots_from_the_old_table_move_to_course_snapshots(store):
         db.execute("CREATE TABLE absence_snapshots (user_id BIGINT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         db.execute("INSERT INTO absence_snapshots (user_id, data) VALUES (%s, %s)", (user.id, Jsonb({"courses": [{"lec_open_idx": "7"}]})))
 
+    as_before_migrations(store)
     UserStore(DATABASE_URL, Fernet.generate_key().decode()).close()  # starts up on the old database, as the API does
 
     assert store.load_course_snapshot(user.id, "attendance") == {"courses": [{"lec_open_idx": "7"}]}
@@ -1103,6 +1110,7 @@ def test_the_absences_setting_and_snapshots_keep_their_values_under_the_attendan
         db.execute("ALTER TABLE notification_settings RENAME COLUMN attendance TO absences")
         db.execute("UPDATE course_snapshots SET watch = 'absences'")
 
+    as_before_migrations(store)
     store._create_schema()  # starts up on the old database, as the API does
 
     assert store.get_notifications(user.id).attendance is True
@@ -1125,6 +1133,7 @@ def test_an_old_notification_password_moves_to_the_user_on_start(store):
     with store._connect() as db:
         db.execute("UPDATE notification_settings SET password_enc = %s", (store.fernet.encrypt(b"old-pass"),))
 
+    as_before_migrations(store)
     store._create_schema()
 
     assert store.saved_password(user.id) == "old-pass"
