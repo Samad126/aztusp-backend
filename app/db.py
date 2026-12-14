@@ -15,6 +15,9 @@ LINK_CODE_MINUTES = 15
 # A device stays signed in this long after its last refresh. Each refresh swaps the refresh token for a new one and starts
 # the 30 days again, so a student who uses the app keeps signed in; one who does not logs in again.
 REFRESH_DAYS = 30
+# Each refresh moves the expiry on, so a stolen refresh token could be renewed for ever. A device session ends this many
+# days after its login, however it is used, and the student signs in again.
+SESSION_MAX_DAYS = 90
 # A refresh token that was already swapped still works this long, for two tabs refreshing at once or an answer lost on
 # the way. Used later than that, it can only be a copy (stolen), so the whole device session is ended.
 REUSE_GRACE_SECONDS = 60
@@ -332,8 +335,9 @@ class UserStore:
         with self._connect() as db:
             row = db.execute(
                 "SELECT id, user_id, token_hash = %s, rotated_at > now() - make_interval(secs => %s) FROM sessions "
-                "WHERE (token_hash = %s OR prev_token_hash = %s) AND expires_at > now() FOR UPDATE",
-                (old, REUSE_GRACE_SECONDS, old, old),
+                "WHERE (token_hash = %s OR prev_token_hash = %s) AND expires_at > now() "
+                "AND created_at > now() - make_interval(days => %s) FOR UPDATE",
+                (old, REUSE_GRACE_SECONDS, old, old, SESSION_MAX_DAYS),
             ).fetchone()
             if row is None:
                 return None
@@ -354,8 +358,9 @@ class UserStore:
         with self._connect() as db:
             row = db.execute(
                 "SELECT u.id, u.site_username, u.cookies_enc, u.stay_signed_in, s.id FROM sessions s "
-                "JOIN users u ON u.id = s.user_id WHERE s.id = %s AND s.user_id = %s AND s.expires_at > now()",
-                (session_id, user_id),
+                "JOIN users u ON u.id = s.user_id WHERE s.id = %s AND s.user_id = %s AND s.expires_at > now() "
+                "AND s.created_at > now() - make_interval(days => %s)",
+                (session_id, user_id, SESSION_MAX_DAYS),
             ).fetchone()
         return self._user(row) if row else None
 

@@ -15,8 +15,8 @@ from app.config import Settings
 from app.db import UserStore
 from app.main import app
 from app.photos import MAX_PHOTO_BYTES
-from app.scraping import courses, materials
-from app.scraping.client import LoginError, SiteScraper
+from app.scraping import courses, grades, materials
+from app.scraping.client import BadCredentials, LoginError, SiteScraper
 from app.scraping.materials import MaterialNotFound
 from app.scraping.notices import FileNotFound
 
@@ -805,3 +805,83 @@ def test_cors_lets_the_site_send_the_refresh_cookie(client):
     assert response.status_code == 200
     assert response.headers["access-control-allow-credentials"] == "true"
     assert response.headers["access-control-allow-origin"] == "https://aztu.alakbaroff.com"
+
+
+# Rate limits, and the longest a device session lives.
+
+
+@pytest.fixture
+def rejecting_site(monkeypatch):
+    """The site answers a wrong password the way the real scraper reports it."""
+
+    def fake_login(self, password):
+        if password != "good":
+            raise BadCredentials("bad password")
+
+    monkeypatch.setattr(SiteScraper, "login", fake_login)
+
+
+def attempt(client, username="u1", password="bad", ip="1.1.1.1"):
+    return client.post("/api/v1/auth/login", json={"username": username, "password": password}, headers={"X-Real-IP": ip})
+
+
+def test_an_account_is_locked_after_five_wrong_passwords_even_for_the_right_one(client, rejecting_site):
+    assert [attempt(client).status_code for _ in range(5)] == [401] * 5
+
+    response = attempt(client, password="good")
+
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) > 0
+    assert attempt(client, username="u2", password="good").status_code == 200
+
+
+def test_the_lock_ignores_letter_case_of_the_username(client, rejecting_site):
+    for name in ("U1", "u1", "U1", "u1", " u1 "):
+        attempt(client, username=name)
+
+    assert attempt(client, username="u1", password="good").status_code == 429
+
+
+def test_a_right_password_clears_the_wrong_ones(client, rejecting_site):
+    for _ in range(4):
+        attempt(client)
+    assert attempt(client, password="good").status_code == 200
+
+    assert [attempt(client).status_code for _ in range(4)] == [401] * 4
+
+
+def test_one_address_is_stopped_after_thirty_wrong_passwords_across_accounts(client, rejecting_site):
+    for number in range(30):
+        attempt(client, username=f"user{number}")
+
+    assert attempt(client, username="fresh", password="good").status_code == 429
+    assert attempt(client, username="fresh", password="good", ip="2.2.2.2").status_code == 200
+
+
+def test_the_slow_endpoints_are_limited_per_user(client, monkeypatch):
+    monkeypatch.setattr(grades, "current_grades", lambda scraper: {"courses": [], "semester": None})
+    headers = login(client)
+    other = {"Authorization": "Bearer " + client.post("/api/v1/auth/login", json={"username": "u2", "password": "good"}).json()["access_token"]}
+
+    codes = [client.get("/api/v1/me/grades", headers=headers).status_code for _ in range(13)]
+
+    assert codes[:12] == [200] * 12 and codes[12] == 429
+    assert client.get("/api/v1/me/grades", headers=other).status_code == 200
+
+
+def test_a_session_older_than_ninety_days_is_over_however_it_is_used(client, store):
+    headers = login(client)
+    with store._connect() as db:
+        db.execute("UPDATE sessions SET created_at = now() - interval '91 days'")
+
+    assert client.get("/api/v1/me/preferences", headers=headers).status_code == 401
+    assert client.post("/api/v1/auth/refresh", headers=REFRESH).status_code == 401
+
+
+def test_a_session_inside_ninety_days_keeps_working(client, store):
+    headers = login(client)
+    with store._connect() as db:
+        db.execute("UPDATE sessions SET created_at = now() - interval '89 days'")
+
+    assert client.get("/api/v1/me/preferences", headers=headers).status_code == 200
+    assert client.post("/api/v1/auth/refresh", headers=REFRESH).status_code == 200

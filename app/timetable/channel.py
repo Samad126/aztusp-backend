@@ -18,6 +18,7 @@ from .pdf import Lessons, TimetablePdf
 log = logging.getLogger(__name__)
 
 CACHE_SIZE = 8
+SEARCH_TIMEOUT_SECONDS = 60
 _pdfs_by_post: dict[tuple[str, int], TimetablePdf] = {}
 
 
@@ -34,7 +35,8 @@ class FoundGroup:
 
 def search(source: TimetableSource, groups: list[str]) -> list[FoundGroup]:
     """Blocking. Returns the groups that were found; a group with no timetable in the newest PDFs is left out."""
-    return asyncio.run(_connect_and_search(source, groups))
+    # A stuck Telegram connection must not hold a worker thread for good.
+    return asyncio.run(asyncio.wait_for(_connect_and_search(source, groups), SEARCH_TIMEOUT_SECONDS))
 
 
 async def _connect_and_search(source: TimetableSource, groups: list[str]) -> list[FoundGroup]:

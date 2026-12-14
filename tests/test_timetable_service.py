@@ -5,6 +5,7 @@ from telethon.sessions import StringSession
 
 from app.api import deps
 from app.config import ConfigError
+from app.db import User
 from app.main import app
 from app.scraping import courses
 from app.schemas import SchedulePage
@@ -143,6 +144,7 @@ def test_a_private_channel_post_is_linked_by_its_id(monkeypatch):
 def api(monkeypatch):
     """The real route, with the site session and the timetable source replaced; no database is needed."""
     app.dependency_overrides[deps.current_scraper] = lambda: SCRAPER
+    app.dependency_overrides[deps.current_user] = lambda: User(id=1, site_username="u1", cookies=None)
     app.dependency_overrides[deps.get_timetable_source] = lambda: SOURCE
     monkeypatch.setattr(courses, "student_groups", lambda scraper: ["M2"])
     monkeypatch.setattr(channel, "search", lambda source, groups: found_m2(post_id=7))

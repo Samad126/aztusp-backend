@@ -32,7 +32,7 @@ Lets each student sign in with **their own** university account, read their data
 * Your email, watched fields, last results and Telegram chat are kept only while notifications are on. Turning them off deletes the email and results (the Telegram link stays until you disconnect it). Logging out does not change them.
 * Only the resulting site session cookies are kept, **encrypted** in the database. Logging out of the last device also signs out of the university dashboard and SSO, and drops those cookies.
 * Your profile photo is kept until you replace or delete it. Logging out keeps it.
-* Access tokens are signed JWTs that last 15 minutes and are checked against the device's session on every request, so logging out ends them at once. The refresh token lives only in an httpOnly cookie and is stored as a SHA-256 hash, so it cannot be recovered. Each refresh replaces it, and the device stays signed in 30 days after its last refresh; a replaced refresh token used again ends that device's session. Each login adds a session for that device (up to 10 devices); signing in on another device does not sign this one out. With `stay_signed_in` on (`PUT /me/preferences`, off by default) the site session is reopened with the saved password when it runs out.
+* Access tokens are signed JWTs that last 15 minutes and are checked against the device's session on every request, so logging out ends them at once. The refresh token lives only in an httpOnly cookie and is stored as a SHA-256 hash, so it cannot be recovered. Each refresh replaces it, and the device stays signed in 30 days after its last refresh, and at most 90 days after its login; a replaced refresh token used again ends that device's session. Each login adds a session for that device (up to 10 devices); signing in on another device does not sign this one out. With `stay_signed_in` on (`PUT /me/preferences`, off by default) the site session is reopened with the saved password when it runs out.
 * If the site session expires, data endpoints answer `401` and you need to log in again.
 """
 
@@ -60,7 +60,7 @@ app = FastAPI(
     title="AZTUSP Backend",
     summary="Per-user scraping API for the university student portal.",
     description=DESCRIPTION,
-    version="9.0.0",
+    version="9.1.0",
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=TAGS,
 )

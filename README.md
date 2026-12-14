@@ -29,7 +29,7 @@ pages, and returns structured data with English field names.
 - The **profile photo** is stored in this service's database, not on the university site. It is kept until the student replaces or deletes it. Logging out keeps it.
 - Logging out also signs out of the university dashboard and SSO, and drops the session cookies. If the university site can't be reached, the API session still ends.
 - Access tokens are HS256 JWTs (key `JWT_SECRET`, or derived from `APP_SECRET_KEY`) that last 15 minutes. Each request also checks that the token's device session still exists, so logging out ends it at once.
-- Refresh tokens live only in an httpOnly, Secure, SameSite=Strict cookie scoped to `/api/v1/auth`, so page scripts cannot read them, and are stored as **SHA-256 hashes**, one per signed-in device (up to 10). Logging in on another device does not sign out the first. Each refresh replaces the token and keeps the device signed in 30 days from then. A replaced token used again more than a minute later is treated as stolen and ends that device's session.
+- Refresh tokens live only in an httpOnly, Secure, SameSite=Strict cookie scoped to `/api/v1/auth`, so page scripts cannot read them, and are stored as **SHA-256 hashes**, one per signed-in device (up to 10). Logging in on another device does not sign out the first. Each refresh replaces the token and keeps the device signed in 30 days from then, but a session ends 90 days after its login whatever its use, so a stolen token cannot be renewed for ever. A replaced token used again more than a minute later is treated as stolen and ends that device's session.
 - "Stay signed in" (`PUT /me/preferences`) only reopens the portal session with the saved password when it runs out; it does not change how long a device stays signed in.
 - When the portal session expires the API answers `401` and the user logs in again.
 
@@ -95,6 +95,7 @@ Errors are returned as `{"detail": "..."}`:
 | `413` | The profile photo is larger than 10 MB (`PUT /me/photo`) |
 | `415` | The uploaded file is not a JPEG, PNG or WebP image (`PUT /me/photo`) |
 | `422` | Invalid notification settings, no email and no Telegram connected, no saved password (log in again) |
+| `429` | Too many requests. Five wrong passwords for one account, or thirty from one address, lock sign-in for 15 minutes; `GET /me/grades` and `GET /me/schedule` allow 12 calls a minute per student. `Retry-After` says how many seconds to wait |
 | `502` | The university site could not be reached or failed |
 | `503` | Telegram is not set up on the server (`TELEGRAM_BOT_USERNAME` is missing) |
 

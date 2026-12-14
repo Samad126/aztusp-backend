@@ -1,15 +1,16 @@
 import logging
 
 import requests
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from ...config import Settings
 from ...db import Login, UserStore
 from ...schemas import Credentials, Detail, OkResponse, TokenResponse
-from ...scraping.client import SiteScraper, dump_cookies
+from ...scraping.client import BadCredentials, SiteScraper, dump_cookies
 from ..deps import current_scraper, get_settings, get_store
 from ..errors import SITE_DOWN, UNAUTHORIZED
+from ..ratelimit import FAILED_BY_IP, FAILED_BY_USERNAME, client_ip, too_many
 from ..tokens import (
     REFRESH_COOKIE,
     REFRESH_HEADER_VALUE,
@@ -38,11 +39,13 @@ def _signed_in(response: Response, login: Login, settings: Settings) -> dict:
     response_model=TokenResponse,
     responses={
         401: {"model": Detail, "description": "The site rejected the username or password."},
+        429: {"model": Detail, "description": "Too many wrong passwords for this account or from this address; see `Retry-After`."},
         **SITE_DOWN,
     },
 )
 def login(
     credentials: Credentials,
+    request: Request,
     response: Response,
     settings: Settings = Depends(get_settings),
     store: UserStore = Depends(get_store),
@@ -54,8 +57,19 @@ def login(
     later without asking for it again. Logging in again adds a session for
     that device, so other devices stay signed in, and replaces the saved password.
     """
+    # Wrong passwords are counted (right ones are not), so a student is not locked out by their own sign-ins.
+    account, address = credentials.username.strip().lower(), client_ip(request)
+    wait = max(FAILED_BY_USERNAME.wait(account), FAILED_BY_IP.wait(address))
+    if wait:
+        raise too_many(wait)
     scraper = SiteScraper(settings, credentials.username)
-    scraper.login(credentials.password)
+    try:
+        scraper.login(credentials.password)
+    except BadCredentials:
+        FAILED_BY_USERNAME.hit(account)
+        FAILED_BY_IP.hit(address)
+        raise
+    FAILED_BY_USERNAME.clear(account)
     login = store.upsert_login(credentials.username, dump_cookies(scraper.session.cookies), credentials.password)
     return _signed_in(response, login, settings)
 

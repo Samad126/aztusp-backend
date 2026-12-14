@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from app.api.ratelimit import SlidingWindow
 from app.config import ConfigError, Settings
 from app.main import app
 from app.schemas import Credentials, NotificationSettings
@@ -137,3 +138,32 @@ def test_credentials_have_length_limits():
         Credentials(username="u" * 129, password="p")
     with pytest.raises(ValidationError):
         Credentials(username="u", password="p" * 257)
+
+
+def test_a_sliding_window_allows_the_limit_then_waits(monkeypatch):
+    import app.api.ratelimit as ratelimit
+
+    clock = [100.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: clock[0])
+    window = SlidingWindow(limit=2, seconds=10)
+
+    window.hit("a")
+    assert window.wait("a") == 0
+    clock[0] += 3
+    window.hit("a")
+    assert 1 <= window.wait("a") <= 8
+    assert window.wait("b") == 0
+
+    clock[0] += 8  # the first hit is now older than the window
+    assert window.wait("a") == 0
+
+
+def test_a_sliding_window_does_not_grow_without_end(monkeypatch):
+    import app.api.ratelimit as ratelimit
+
+    monkeypatch.setattr(ratelimit, "MAX_KEYS", 50)
+    window = SlidingWindow(limit=1, seconds=1000)
+    for number in range(500):
+        window.hit(str(number))
+
+    assert len(window._events) <= 50

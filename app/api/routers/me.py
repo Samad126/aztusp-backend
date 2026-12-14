@@ -21,6 +21,7 @@ from ...timetable import service as timetable
 from ...timetable.config import TimetableSource
 from ..deps import current_scraper, current_user, get_store, get_timetable_source
 from ..errors import SITE_DOWN, UNAUTHORIZED
+from ..ratelimit import limit_heavy
 from ..files import file_response
 
 router = APIRouter(prefix="/me", tags=["My data"])
@@ -57,9 +58,9 @@ def add_page(resource: str, target_name: str, summary: str, model: type) -> None
     "/grades",
     summary="Current semester grades per course",
     response_model=GradesPage,
-    responses={**UNAUTHORIZED, **SITE_DOWN},
+    responses={**UNAUTHORIZED, 429: {"model": Detail, "description": "Too many requests; see `Retry-After`."}, **SITE_DOWN},
 )
-def read_grades(scraper: SiteScraper = Depends(current_scraper)):
+def read_grades(scraper: SiteScraper = Depends(current_scraper), _: None = Depends(limit_heavy)):
     """Quiz 1, midterm, quiz 2, individual work and final for each current course, put together from the course pages
     and the scores page. Slow: it reads every course, so cache the result."""
     return grades.current_grades(scraper)
@@ -73,11 +74,12 @@ for _resource, (_target, _summary, _model) in PAGES.items():
     "/schedule",
     summary="Lecture timetable, from the schedule channel",
     response_model=SchedulePage,
-    responses={**UNAUTHORIZED, **SITE_DOWN},
+    responses={**UNAUTHORIZED, 429: {"model": Detail, "description": "Too many requests; see `Retry-After`."}, **SITE_DOWN},
 )
 def read_schedule(
     scraper: SiteScraper = Depends(current_scraper),
     source: TimetableSource | None = Depends(get_timetable_source),
+    _: None = Depends(limit_heavy),
 ):
     """The student's timetable, read from the timetable PDFs posted to the schedule channel. The student's groups are read
     from their course names on the university dashboard, and the newest PDFs are searched for those groups. `url` is the
