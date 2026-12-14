@@ -14,7 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-aztusp-backend
+  # Pull request runs (Dependabot opens several) get a group of their own: runs that wait in a shared group are
+  # replaced by newer ones, which could drop the deploy of a push to main.
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'deploy-aztusp-backend' }}
   cancel-in-progress: false
 
 jobs:
