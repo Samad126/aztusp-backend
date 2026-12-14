@@ -40,13 +40,20 @@ class Settings:
                 raise ConfigError(f"Missing required environment variable: {key}")
             return value
 
+        try:
+            timeout = float(os.getenv("REQUEST_TIMEOUT", "20"))
+        except ValueError:
+            raise ConfigError("REQUEST_TIMEOUT must be a number of seconds") from None
+        if timeout <= 0:
+            raise ConfigError("REQUEST_TIMEOUT must be greater than 0")
+
         settings = cls(
             secret_key=required("APP_SECRET_KEY"),
             database_url=required("DATABASE_URL"),
             base_domain=required("BASE_DOMAIN").lower().lstrip("."),
             login_url=required("LOGIN_URL"),
             dashboard_url=required("DASHBOARD_URL"),
-            timeout=float(os.getenv("REQUEST_TIMEOUT", "20")),
+            timeout=timeout,
             telegram_bot_username=os.getenv("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@") or None,
             jwt_secret=os.getenv("JWT_SECRET", "").strip() or None,
             cookie_secure=os.getenv("REFRESH_COOKIE_SECURE", "true").strip().lower() not in ("0", "false", "no", "off"),
@@ -55,6 +62,9 @@ class Settings:
             raise ConfigError("JWT_SECRET must be at least 32 characters")
 
         for url in (settings.login_url, settings.dashboard_url):
+            # Passwords and session cookies travel to these URLs.
+            if urlparse(url).scheme != "https":
+                raise ConfigError(f"{url} must use https")
             host = urlparse(url).hostname or ""
             if host != settings.base_domain and not host.endswith("." + settings.base_domain):
                 raise ConfigError(f"{url} is not on BASE_DOMAIN ({settings.base_domain})")

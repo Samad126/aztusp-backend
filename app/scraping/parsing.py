@@ -1,10 +1,18 @@
 """Turn dashboard HTML into plain Python structures."""
 
 import re
+from urllib.parse import urlparse
 
 from bs4 import Tag
 
 from .targets import FIELD_MAP
+
+
+def safe_url(url: str, schemes: tuple[str, ...] = ("http", "https")) -> str | None:
+    """`url` when its scheme is one of `schemes`, else None. Portal pages are written by teachers, so a link can be
+    `javascript:` (also `JavaScript:` or with a tab inside, which browsers ignore); the frontend renders these as hrefs."""
+    cleaned = "".join(ch for ch in url if ch >= " " and ch != "\x7f").strip()
+    return cleaned if urlparse(cleaned).scheme.lower() in schemes else None
 
 
 def is_total(row: dict[str, str], label: str) -> bool:

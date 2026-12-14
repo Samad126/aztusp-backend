@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 from bs4 import BeautifulSoup, Comment, Tag
 
 from .client import PJAX_HEADERS, SiteScraper
+from .parsing import safe_url
 from .targets import FIELD_MAP
 
 
@@ -238,9 +239,12 @@ def _table_records(table: Tag, page_url: str) -> list[dict[str, str]]:
         record = {key: cell.get_text(" ", strip=True) for key, cell in zip(row_keys, cells)}
         if (detail_id := _detail_id(row)) is not None:
             record["id"] = detail_id
-        link = next((a["href"] for a in row.find_all("a", href=True) if not a["href"].startswith(("#", "javascript:"))), None)
+        link = next(
+            (url for a in row.find_all("a", href=True) if not a["href"].strip().startswith("#") and (url := safe_url(urljoin(page_url, a["href"])))),
+            None,
+        )
         if link:
-            record["link"] = urljoin(page_url, link)
+            record["link"] = link
         records.append(record)
     return records
 

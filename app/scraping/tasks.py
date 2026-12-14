@@ -9,6 +9,7 @@ from .client import SiteScraper
 from .courses import course_params
 from .materials import delta_ops
 from .notices import FileNotFound, attachments_in, cell_text, labelled_values, open_attachment
+from .parsing import safe_url
 
 DETAIL_PAGE = "/studies/lecture_task_view.php"
 SUBMIT_PAGE = "/studies/lecture_task_present_proc.php"
@@ -107,7 +108,8 @@ def _links(soup: BeautifulSoup) -> list[str]:
     links: list[str] = []
     for op in delta_ops(soup):
         link = (op.get("attributes") or {}).get("link")
-        if isinstance(link, str) and link not in links:
+        link = safe_url(link, ("", "http", "https", "mailto")) if isinstance(link, str) else None
+        if link and link not in links:
             links.append(link)
     return links
 

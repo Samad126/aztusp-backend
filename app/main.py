@@ -57,25 +57,27 @@ async def lifespan(app: FastAPI):
     get_timetable_source()
     yield
 
-print('test')
-
 app = FastAPI(
     lifespan=lifespan,
     title="AZTUSP Backend",
     summary="Per-user scraping API for the university student portal.",
     description=DESCRIPTION,
-    version="8.0.1",
+    version="8.0.2",
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=TAGS,
 )
 register_error_handlers(app)
 
 # The web frontend lives on another origin. Auth is a bearer header, not cookies, so no credentials are needed.
+# Local development goes through the Vite proxy (same origin), so no localhost origin is allowed by default.
 CORS_ORIGINS = [
     origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "https://aztu.alakbaroff.com,http://localhost:5173").split(",")
+    for origin in os.getenv("CORS_ORIGINS", "https://aztu.alakbaroff.com").split(",")
     if origin.strip()
 ]
+if "*" in CORS_ORIGINS:
+    # A wildcard together with credentials would let any site read signed-in responses.
+    raise RuntimeError("CORS_ORIGINS must list origins explicitly; '*' is not allowed")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,

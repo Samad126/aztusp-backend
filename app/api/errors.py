@@ -38,7 +38,7 @@ def register_error_handlers(app: FastAPI) -> None:
     async def request_error(request: Request, exc: RequestException):
         # The client only sees "site request failed"; the log (file and Sentry) keeps which page and why.
         log.error("%s %s: university site request failed: %s", request.method, request.url.path, exc, exc_info=exc)
-        return JSONResponse({"detail": f"Site request failed: {exc}"}, status_code=502)
+        return JSONResponse({"detail": "Site request failed"}, status_code=502)
 
     @app.exception_handler(CourseNotFound)
     async def course_not_found(request: Request, exc: CourseNotFound):

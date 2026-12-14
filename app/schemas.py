@@ -13,8 +13,8 @@ class Detail(BaseModel):
 
 
 class Credentials(BaseModel):
-    username: str = Field(description="Site username (the same one used on the student portal).", examples=["M0000000000"])
-    password: str = Field(description="Site password. Used to sign in; this endpoint does not store it.")
+    username: str = Field(max_length=128, description="Site username (the same one used on the student portal).", examples=["M0000000000"])
+    password: str = Field(max_length=256, description="Site password. Used to sign in; this endpoint does not store it.")
 
 
 class TokenResponse(BaseModel):
@@ -80,7 +80,8 @@ class NotificationSettings(BaseModel):
     def email_looks_right(cls, value: str | None) -> str | None:
         if not value:
             return None
-        if not EMAIL_ADDRESS.match(value):
+        # 254 is the longest valid address; the cap also keeps the pattern below cheap to match.
+        if len(value) > 254 or not EMAIL_ADDRESS.match(value):
             raise ValueError("must be an email address")
         return value
 

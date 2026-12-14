@@ -1,0 +1,139 @@
+"""Hardening checks: link schemes, error text, config validation, CORS origins, email and credential limits. No database needed."""
+
+import importlib
+
+import pytest
+import requests
+from bs4 import BeautifulSoup
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.config import ConfigError, Settings
+from app.main import app
+from app.schemas import Credentials, NotificationSettings
+from app.scraping import courses, tasks
+from app.scraping.parsing import safe_url
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "JavaScript:alert(1)", " java\tscript:alert(1)", "data:text/html,x", "vbscript:x", "\x00javascript:x"])
+def test_safe_url_drops_script_schemes(url):
+    assert safe_url(url) is None
+
+
+def test_safe_url_keeps_http_links():
+    assert safe_url("https://example.com/a?b=1") == "https://example.com/a?b=1"
+    assert safe_url("HTTP://example.com") == "HTTP://example.com"
+
+
+def test_table_record_links_skip_script_and_anchor_hrefs():
+    html = (
+        "<table><thead><tr><th>Movzu</th></tr></thead><tbody><tr><td>"
+        '<a href="JavaScript:alert(1)">x</a><a href="#top">y</a><a href="/studies/file.php?id=1">z</a>'
+        "</td></tr></tbody></table>"
+    )
+    table = BeautifulSoup(html, "html.parser").find("table")
+
+    [record] = courses._table_records(table, "https://dash.example.com/studies/index.php")
+
+    assert record["link"] == "https://dash.example.com/studies/file.php?id=1"
+
+
+def test_table_record_without_a_safe_link_has_none():
+    html = '<table><thead><tr><th>Movzu</th></tr></thead><tbody><tr><td><a href="javascript:void(0)">x</a></td></tr></tbody></table>'
+    table = BeautifulSoup(html, "html.parser").find("table")
+
+    [record] = courses._table_records(table, "https://dash.example.com/studies/index.php")
+
+    assert "link" not in record
+
+
+def test_task_text_links_drop_script_schemes():
+    script = (
+        "<script>var json = '[{\"insert\":\"a\",\"attributes\":{\"link\":\"javascript:alert(1)\"}},"
+        '{"insert":"b","attributes":{"link":"https://example.com/x"}},'
+        "{\"insert\":\"c\",\"attributes\":{\"link\":\"JaVaScRiPt:1\"}}]';</script>"
+    )
+
+    assert tasks._links(BeautifulSoup(script, "html.parser")) == ["https://example.com/x"]
+
+
+def test_a_site_request_error_does_not_reach_the_client(monkeypatch):
+    from app.api import deps
+
+    def boom():
+        raise requests.ConnectionError("HTTPSConnectionPool(host='internal.example.com', port=443): refused")
+
+    app.dependency_overrides[deps.current_scraper] = boom
+    try:
+        response = TestClient(app, raise_server_exceptions=False).get("/api/v1/me/profile")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Site request failed"}
+
+
+@pytest.fixture
+def env(monkeypatch):
+    values = {
+        "APP_SECRET_KEY": "k",
+        "DATABASE_URL": "postgresql://x",
+        "BASE_DOMAIN": "example.com",
+        "LOGIN_URL": "https://login.example.com/",
+        "DASHBOARD_URL": "https://dash.example.com/",
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("REQUEST_TIMEOUT", raising=False)
+    return monkeypatch
+
+
+def test_settings_accept_a_valid_environment(env):
+    assert Settings.from_env().timeout == 20.0
+
+
+@pytest.mark.parametrize("name", ["LOGIN_URL", "DASHBOARD_URL"])
+def test_settings_require_https_urls(env, name):
+    env.setenv(name, "http://login.example.com/")
+
+    with pytest.raises(ConfigError, match="https"):
+        Settings.from_env()
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "-5"])
+def test_settings_reject_a_bad_timeout(env, value):
+    env.setenv("REQUEST_TIMEOUT", value)
+
+    with pytest.raises(ConfigError, match="REQUEST_TIMEOUT"):
+        Settings.from_env()
+
+
+def test_cors_defaults_to_the_production_origin_only(monkeypatch):
+    import app.main as main
+
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    reloaded = importlib.reload(main)
+    assert reloaded.CORS_ORIGINS == ["https://aztu.alakbaroff.com"]
+
+
+def test_cors_rejects_a_wildcard(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setenv("CORS_ORIGINS", "*")
+    with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
+        importlib.reload(main)
+    monkeypatch.delenv("CORS_ORIGINS")
+    importlib.reload(main)
+
+
+def test_an_overlong_email_is_rejected():
+    with pytest.raises(ValidationError):
+        NotificationSettings(email="a" * 250 + "@b.co")
+    assert NotificationSettings(email="a@b.co").email == "a@b.co"
+
+
+def test_credentials_have_length_limits():
+    with pytest.raises(ValidationError):
+        Credentials(username="u" * 129, password="p")
+    with pytest.raises(ValidationError):
+        Credentials(username="u", password="p" * 257)
