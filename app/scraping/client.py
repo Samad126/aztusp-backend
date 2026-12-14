@@ -178,7 +178,7 @@ class SiteScraper:
                 "title": title.get_text(" ", strip=True) if (title := card.select_one(section.title)) else None,
                 "rows": parse_table(table) if (table := card.select_one(section.table)) else [],
             }
-            for card in soup.select(section.container)
+            for card in section_blocks(soup, section)
         ]
 
     def fetch(self, url: str, headers: dict[str, str] | None = None, password_page: bool = False) -> BeautifulSoup:
@@ -365,11 +365,20 @@ def form_payload(form: Tag) -> dict[str, str]:
     return payload
 
 
+def section_blocks(soup: BeautifulSoup, section: Section) -> list[Tag]:
+    """The blocks of a section: what `container` matches, narrowed to those that match `requires` too."""
+    blocks = soup.select(section.container)
+    if section.requires:
+        blocks = [block for block in blocks if block.select_one(section.requires)]
+    return blocks
+
+
 def _has_target_content(soup: BeautifulSoup, target: Target) -> bool:
     """Whether the page has any element the target looks for (an empty table still counts: it is the student's real data)."""
     selectors = [*target.tables.values(), *target.pairs.values(), *target.fields.values()]
-    selectors += [section.container for section in target.sections.values()]
-    return not selectors or any(soup.select_one(selector) for selector in selectors)
+    if not selectors and not target.sections:
+        return True
+    return any(soup.select_one(selector) for selector in selectors) or any(section_blocks(soup, section) for section in target.sections.values())
 
 
 def describe_page(soup: BeautifulSoup) -> str:

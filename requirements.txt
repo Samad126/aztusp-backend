@@ -12,8 +12,9 @@ psycopg-pool>=3.2
 # Timetable: read the channel's PDFs (app/timetable).
 pdfplumber>=0.11
 telethon>=1.40
-# soupsieve 3.x rejects the complex :has() selectors in app/scraping/targets.py; 2.x accepts them.
-soupsieve>=2.10,<3
+# 4.x fixes three advisories of 2.x (one slows the matching of descendant selectors on deeply nested pages). It rejects
+# :has() with several steps, so the selectors in app/scraping/targets.py avoid them; tests/test_targets.py checks that.
+soupsieve>=4.0,<5
 python-multipart>=0.0.9
 # Error reporting (app/observability.py); off unless SENTRY_DSN is set.
 sentry-sdk>=3,<4

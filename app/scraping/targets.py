@@ -8,6 +8,9 @@ class Section:
     container: str  # CSS selector matching every block
     title: str  # selector for the title, relative to the block
     table: str  # selector for the table, relative to the block
+    # Keeps only the blocks that also match this selector, written from the block itself (`:scope > ...`). It does the job
+    # of `:has(...)` in `container`, which soupsieve 3 and later do not accept with more than one step.
+    requires: str | None = None
 
 
 @dataclass(frozen=True)
@@ -34,7 +37,8 @@ TARGETS: list[Target] = [
         totals={"semesters": "Toplam"},
         sections={
             "semester_courses": Section(
-                container="div.card:has(> .card-body > h5.text-primary)",
+                container="div.card",
+                requires=":scope > .card-body > h5.text-primary",
                 title="h5.text-primary",
                 table="table",
             ),
