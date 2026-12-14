@@ -51,7 +51,7 @@ def login(
     refresh token cookie (httpOnly, 30 days).
 
     The session cookies and the password are kept **encrypted**. The password lets change notifications sign in
-    later without asking for it again, and `POST /me/password` keeps it up to date. Logging in again adds a session for
+    later without asking for it again. Logging in again adds a session for
     that device, so other devices stay signed in, and replaces the saved password.
     """
     scraper = SiteScraper(settings, credentials.username)

@@ -24,7 +24,7 @@ pages, and returns structured data with English field names.
 
 ### Privacy and security
 
-- The site **password is stored**, **encrypted** (Fernet), from the login onward. Change notifications sign in with it, so students don't type it again. A successful `POST /api/v1/me/password` replaces it, and so does logging in again. Logging out and turning notifications off keep it.
+- The site **password is stored**, **encrypted** (Fernet), from the login onward. Change notifications sign in with it, so students don't type it again. Logging in again replaces it. Logging out and turning notifications off keep it.
 - The portal's **session cookies** are stored, **encrypted** (Fernet) in PostgreSQL.
 - The **profile photo** is stored in this service's database, not on the university site. It is kept until the student replaces or deletes it. Logging out keeps it.
 - Logging out also signs out of the university dashboard and SSO, and drops the session cookies. If the university site can't be reached, the API session still ends.
@@ -48,7 +48,6 @@ raw OpenAPI document is at `/openapi.json`.
 | `GET` | `/api/v1/me/scores` | ✔ | Scores and semester results |
 | `GET` | `/api/v1/me/schedule` | ✔ | Lecture timetable, read from the schedule channel's PDFs: one row per session in `sections`. Empty when none is found. See [Timetable](#timetable) |
 | `GET` | `/api/v1/me/notices` | ✔ | Notices |
-| `POST` | `/api/v1/me/password` | ✔ | Change the site password through the profile page's change modal. Returns `changed`, `url` and `messages` |
 | `PUT` | `/api/v1/me/photo` | ✔ | Upload or replace the profile photo (JPEG, PNG or WebP as the raw request body, 10 MB at most) |
 | `GET` | `/api/v1/me/photo` | ✔ | The profile photo |
 | `DELETE` | `/api/v1/me/photo` | ✔ | Delete the profile photo |
@@ -80,8 +79,6 @@ The list tabs (`notices`, `board`, `materials`, `tasks`) return `items`: rows ke
 
 Every data endpoint scrapes the university site live, so a call takes as long as the portal needs to respond. If the portal session has expired the endpoint answers `401` and you log in again.
 
-`POST /api/v1/me/password` does what the "Parol redaktə et" modal of the profile page does: it posts the old password and the new one (typed twice) to `student_pwd_ajax.php`. Send the new password as `password` and `confirm_password`, and the old one as `current_password`; left out, the password saved at login is used. The site's answer does not say whether it worked (its own page shows success either way), so `changed` is `true` when the site then signs in with the new password. Otherwise `messages` holds the site's answer. After a successful change, the saved password is replaced with the new one, so change notifications keep working.
-
 `PUT /api/v1/me/photo` takes the image file as the request body, not as a form. The format is read from the file's first bytes, so the `Content-Type` header does not have to be right. Uploading again replaces the photo. `GET /api/v1/me/photo` returns it with its image type, so the frontend can send the `Authorization` header and show it as a blob URL. The photo is stored on this service only; the university site is not changed.
 
 `POST /api/v1/auth/logout` clicks the dashboard's logout link first, then ends the SSO sign-in through the SSO's logout API. Then it ends the API session: the token stops working and the site session cookies are dropped. The saved password, notification settings, Telegram link and profile photo are kept, so change notifications keep running. If the university site can't be reached, the session still ends and the failure is logged. The answer is `{"ok": true}` either way.
@@ -97,7 +94,7 @@ Errors are returned as `{"detail": "..."}`:
 | `409` | Disconnecting Telegram while notifications are on without an email |
 | `413` | The profile photo is larger than 10 MB (`PUT /me/photo`) |
 | `415` | The uploaded file is not a JPEG, PNG or WebP image (`PUT /me/photo`) |
-| `422` | Invalid notification settings, no email and no Telegram connected, no saved password (log in again), or the two passwords differ (`POST /me/password`) |
+| `422` | Invalid notification settings, no email and no Telegram connected, no saved password (log in again) |
 | `502` | The university site could not be reached or failed |
 | `503` | Telegram is not set up on the server (`TELEGRAM_BOT_USERNAME` is missing) |
 
@@ -225,7 +222,6 @@ app/
     notices.py       notice detail and attachment download
     materials.py     course material detail (text and files) and file download
     tasks.py         course task detail (text, links, files), file download and handing in work
-    password_form.py password change through the profile page's modal
     sso_intermediate.pem the certificate the SSO host doesn't send, trusted for that host only; remove once it's fixed
   timetable/         timetable from the channel's PDFs
     service.py       the student's timetable, or an empty one when no channel is set or nothing is found

@@ -464,26 +464,3 @@ class TaskDetail(BaseModel):
         [], description="The student's own files already handed in (`İşin verilmə`), at most two. `download` is their API path; delete one with `DELETE` on the same path."
     )
     can_submit: bool = Field(description="Whether the task takes work now: the site shows the upload form and its deadline has not passed.")
-
-
-# --- /me/password -----------------------------------------------------------------------
-
-
-class PasswordChangeIn(BaseModel):
-    current_password: str | None = Field(
-        None, description="The current site password (`Orijinal parol`). Left out, the password saved at login is used."
-    )
-    password: str = Field(description="The new site password.")
-    confirm_password: str = Field(description="The new password again. Must match `password`.")
-
-    @model_validator(mode="after")
-    def passwords_match(self):
-        if self.password != self.confirm_password:
-            raise ValueError("password and confirm_password must match")
-        return self
-
-
-class PasswordChangeResult(BaseModel):
-    changed: bool = Field(description="True when the site signs in with the new password afterwards.")
-    url: str = Field(description="Page the site answered the change with.")
-    messages: list[str] = Field(description="The site's answer, when the change did not take. Empty when `changed` is true.")

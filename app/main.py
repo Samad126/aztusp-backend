@@ -15,8 +15,7 @@ API_PREFIX = "/api/v1"
 
 DESCRIPTION = """
 Lets each student sign in with **their own** university account, read their data
-(profile, scores, timetable, notices, courses and lecture plans) as JSON, change their
-site password, and set a profile photo. Students can also get a Telegram or email message when a watched result changes.
+(profile, scores, timetable, notices, courses and lecture plans) as JSON, and set a profile photo. Students can also get a Telegram or email message when a watched result changes.
 
 ## How to use
 
@@ -24,13 +23,12 @@ site password, and set a profile photo. Students can also get a Telegram or emai
 2. Click **Authorize** (top right) and paste the access token, or send `Authorization: Bearer <access_token>`. When it expires (`401` with `WWW-Authenticate: Bearer error="invalid_token"`), `POST /auth/refresh` with the cookie and the header `X-Requested-With: aztusp` returns a new one.
 3. Call any endpoint under *My data* and *Courses*. Data is read from the university site on every request, so calls can take a few seconds.
 4. For result messages: `POST /me/telegram/link` and open the link in Telegram, then `PUT /me/notifications` with the fields to watch. Your login password is saved and used for the checks, and an email is optional once Telegram is connected. See *Notifications*.
-5. To change the site password: `POST /me/password` with `password`, `confirm_password` and optionally `current_password` (else the saved one is used). `changed` is `true` when the site then signs in with the new password; otherwise `messages` has the site's answer. After a change, the saved password is updated too, so notifications keep working.
-6. To set a profile photo: `PUT /me/photo` with the image file as the request body (JPEG, PNG or WebP, 10 MB at most). `GET /me/photo` returns it and `DELETE /me/photo` removes it. The photo is kept in this service, not on the university site.
-7. To sign out: `POST /auth/logout`. It ends this device's login, so its access and refresh tokens stop working; other devices stay signed in. When it was the last device it also signs out of the university site. Your saved data is kept, so change notifications keep running.
+5. To set a profile photo: `PUT /me/photo` with the image file as the request body (JPEG, PNG or WebP, 10 MB at most). `GET /me/photo` returns it and `DELETE /me/photo` removes it. The photo is kept in this service, not on the university site.
+6. To sign out: `POST /auth/logout`. It ends this device's login, so its access and refresh tokens stop working; other devices stay signed in. When it was the last device it also signs out of the university site. Your saved data is kept, so change notifications keep running.
 
 ## Privacy
 
-* Your site password is kept **encrypted** from the login onward, so change notifications can sign in every 30 minutes and check your scores. A password change or a new login replaces it. Logging out and turning notifications off keep it.
+* Your site password is kept **encrypted** from the login onward, so change notifications can sign in every 30 minutes and check your scores. A new login replaces it. Logging out and turning notifications off keep it.
 * Your email, watched fields, last results and Telegram chat are kept only while notifications are on. Turning them off deletes the email and results (the Telegram link stays until you disconnect it). Logging out does not change them.
 * Only the resulting site session cookies are kept, **encrypted** in the database. Logging out of the last device also signs out of the university dashboard and SSO, and drops those cookies.
 * Your profile photo is kept until you replace or delete it. Logging out keeps it.
@@ -62,7 +60,7 @@ app = FastAPI(
     title="AZTUSP Backend",
     summary="Per-user scraping API for the university student portal.",
     description=DESCRIPTION,
-    version="8.0.2",
+    version="9.0.0",
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=TAGS,
 )

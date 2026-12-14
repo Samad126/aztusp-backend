@@ -10,13 +10,11 @@ from ...schemas import (
     NoticeDetail,
     NoticesPage,
     OkResponse,
-    PasswordChangeIn,
-    PasswordChangeResult,
     ProfilePage,
     SchedulePage,
     ScoresPage,
 )
-from ...scraping import grades, notices, password_form
+from ...scraping import grades, notices
 from ...scraping.client import SiteScraper
 from ...scraping.targets import TARGETS_BY_NAME
 from ...timetable import service as timetable
@@ -131,38 +129,6 @@ def download_notice_file(
     """Streams the attachment through the API, so the frontend does not need the site session."""
     upstream, filename = notices.open_notice_file(scraper, notice_id, file_no)
     return file_response(upstream, filename)
-
-
-@router.post(
-    "/password",
-    summary="Change my site password",
-    response_model=PasswordChangeResult,
-    responses={
-        **UNAUTHORIZED,
-        422: {"description": "The two passwords differ, or there is no current password to send (log in again)."},
-        **SITE_DOWN,
-    },
-)
-def change_password(
-    body: PasswordChangeIn,
-    scraper: SiteScraper = Depends(current_scraper),
-    store: UserStore = Depends(get_store),
-):
-    """Change the site password as the "Parol redaktə et" modal of the profile page does.
-
-    `current_password` is the old password; left out, the one saved at login is sent. The site's answer does not say
-    whether it worked, so `changed` is true when the site then signs in with the new password. Otherwise `messages`
-    holds the site's answer. Passwords that do not match are rejected before the site is contacted.
-
-    After a change, the password saved at login is replaced with the new one, so change notifications keep signing in.
-    """
-    current = body.current_password or store.saved_password(scraper.user.id)
-    if not current:
-        raise HTTPException(422, "No current password: send current_password, or log in again so one is saved")
-    result = password_form.change_password(scraper, current, body.password)
-    if result["changed"]:
-        store.save_password(scraper.user.id, body.password)
-    return result
 
 
 @router.put(

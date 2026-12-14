@@ -15,7 +15,7 @@ from app.config import Settings
 from app.db import UserStore
 from app.main import app
 from app.photos import MAX_PHOTO_BYTES
-from app.scraping import courses, materials, password_form
+from app.scraping import courses, materials
 from app.scraping.client import LoginError, SiteScraper
 from app.scraping.materials import MaterialNotFound
 from app.scraping.notices import FileNotFound
@@ -399,52 +399,6 @@ def test_logout_drops_the_site_session_cookies(client, store):
     with store._connect() as db:
         (cookies,) = db.execute("SELECT cookies_enc FROM users").fetchone()
     assert cookies is None
-
-
-PASSWORD_CHANGE = {"password": "better-pass", "confirm_password": "better-pass"}
-
-
-def fake_change_form(changed: bool):
-    """Stands in for the SSO change form, so these tests never reach the site."""
-
-    def change(scraper, current, password):
-        return {"changed": changed, "url": "https://sso.example.com/", "messages": [] if changed else ["rules"]}
-
-    return change
-
-
-def test_a_changed_password_replaces_the_saved_one_for_the_watcher(client, store, monkeypatch):
-    headers = login(client)
-    client.put("/api/v1/me/notifications", json=NOTIFICATIONS, headers=headers)
-    store.record_check(user_of(store, headers).id, "wrong_password")
-    monkeypatch.setattr(password_form, "change_password", fake_change_form(True))
-
-    response = client.post("/api/v1/me/password", json=PASSWORD_CHANGE, headers=headers)
-
-    assert response.status_code == 200 and response.json()["changed"] is True
-    assert [subscription.password for subscription in store.subscribers()] == ["better-pass"]
-    assert client.get("/api/v1/me/notifications", headers=headers).json()["status"] == "ok"
-
-
-def test_a_changed_password_is_saved_even_without_notifications(client, store, monkeypatch):
-    headers = login(client)
-    monkeypatch.setattr(password_form, "change_password", fake_change_form(True))
-
-    client.post("/api/v1/me/password", json=PASSWORD_CHANGE, headers=headers)
-
-    assert store.saved_password(user_of(store, headers).id) == "better-pass"
-    assert store.subscribers() == []
-
-
-def test_a_rejected_change_keeps_the_saved_password(client, store, monkeypatch):
-    headers = login(client)
-    client.put("/api/v1/me/notifications", json=NOTIFICATIONS, headers=headers)
-    monkeypatch.setattr(password_form, "change_password", fake_change_form(False))
-
-    response = client.post("/api/v1/me/password", json=PASSWORD_CHANGE, headers=headers)
-
-    assert response.json() == {"changed": False, "url": "https://sso.example.com/", "messages": ["rules"]}
-    assert store.saved_password(user_of(store, headers).id) == "good"
 
 
 def test_login_saves_the_password_encrypted(client, store):
