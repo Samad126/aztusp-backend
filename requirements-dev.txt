@@ -4,4 +4,4 @@ httpx2>=2
 # Builds the timetable PDFs the tests read.
 reportlab>=4
 # Reads docker-compose.yml in tests/test_compose.py.
-pyyaml>=6
+pyyaml>=6.0.4
