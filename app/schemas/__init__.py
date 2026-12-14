@@ -1,0 +1,55 @@
+"""Request and response models for the HTTP API, grouped by area. Everything is importable from here."""
+
+from .common import Attachment, Detail, OkResponse, PageEnvelope, ScrapeResult, Section
+from .auth import Credentials, Preferences, TokenResponse
+from .notifications import NotificationSettings, NotificationsIn, NotificationsOut, TelegramLink, TelegramStatus
+from .me import CourseGrades, CourseResult, GradesPage, NoticeDetail, NoticeRow, NoticesPage, NoticesTables, ProfilePage, ProfilePairs, SchedulePage, ScheduleSections, ScoresPage, ScoresSections, ScoresStudentRow, ScoresTables, ScoresTotals, SemesterCourses, SemesterSummary, StudentInfo
+from .courses import AttendanceMark, AttendanceSession, AttendanceStudent, Course, CourseAttendance, CourseItems, CourseScores, LecturePlan, MaterialDetail, PlanBlock, ScoreComponent, TaskDetail
+
+__all__ = [
+    "Attachment",
+    "AttendanceMark",
+    "AttendanceSession",
+    "AttendanceStudent",
+    "Course",
+    "CourseAttendance",
+    "CourseGrades",
+    "CourseItems",
+    "CourseResult",
+    "CourseScores",
+    "Credentials",
+    "Detail",
+    "GradesPage",
+    "LecturePlan",
+    "MaterialDetail",
+    "NoticeDetail",
+    "NoticeRow",
+    "NoticesPage",
+    "NoticesTables",
+    "NotificationSettings",
+    "NotificationsIn",
+    "NotificationsOut",
+    "OkResponse",
+    "PageEnvelope",
+    "PlanBlock",
+    "Preferences",
+    "ProfilePage",
+    "ProfilePairs",
+    "SchedulePage",
+    "ScheduleSections",
+    "ScoreComponent",
+    "ScoresPage",
+    "ScoresSections",
+    "ScoresStudentRow",
+    "ScoresTables",
+    "ScoresTotals",
+    "ScrapeResult",
+    "Section",
+    "SemesterCourses",
+    "SemesterSummary",
+    "StudentInfo",
+    "TaskDetail",
+    "TelegramLink",
+    "TelegramStatus",
+    "TokenResponse",
+]

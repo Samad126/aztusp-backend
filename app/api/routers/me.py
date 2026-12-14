@@ -22,7 +22,7 @@ from ...timetable.config import TimetableSource
 from ..deps import current_scraper, current_user, get_store, get_timetable_source
 from ..errors import SITE_DOWN, UNAUTHORIZED
 from ..ratelimit import limit_heavy
-from ..files import file_response
+from ..files import add_download_links, file_response
 
 router = APIRouter(prefix="/me", tags=["My data"])
 
@@ -103,11 +103,7 @@ def read_notice(
 ):
     """The notice as the site shows it when a row of the notices list is opened: subject, author, date, views, files and text."""
     notice = notices.notice_detail(scraper, notice_id)
-    for attachment in notice["attachments"]:
-        if attachment["file_no"].isdigit():
-            attachment["download"] = request.app.url_path_for(
-                "download_notice_file", notice_id=notice_id, file_no=attachment["file_no"]
-            )
+    add_download_links(request, notice["attachments"], "download_notice_file", notice_id=notice_id)
     return notice
 
 

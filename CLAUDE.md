@@ -8,7 +8,7 @@ FastAPI service that signs in to the AzTU student portal as the user and returns
 - `app/scraping/` – portal scrapers. `targets.py` (table targets + `FIELD_MAP` label -> key), `courses.py` (course tabs),
   `tasks.py`, `materials.py`, `notices.py`, `grades.py` (current-semester grades table), `client.py` (`SiteScraper`).
 - `app/db/` – the Postgres store (`UserStore`, one mixin per area) and `app/migrations.py` – the numbered schema steps.
-- `app/schemas.py` – every response model. Add a model here for every new endpoint.
+- `app/schemas/` – every response model, by area (`common`, `auth`, `notifications`, `me`, `courses`; all importable from `app.schemas`). Add a model here for every new endpoint.
 - `app/watcher/` – background change notifications (email/Telegram). `app/timetable/` – timetable from Telegram PDFs.
 - `tests/` – pytest; scrapers are tested against small HTML fixtures, never the live portal.
 

@@ -6,7 +6,7 @@ from ...scraping import courses, materials, tasks
 from ...scraping.client import SiteScraper
 from ..deps import current_scraper
 from ..errors import SITE_DOWN, UNAUTHORIZED
-from ..files import file_response
+from ..files import add_download_links, file_response
 from ..routes import SignedInFirstRoute
 
 router = APIRouter(prefix="/courses", tags=["Courses"])
@@ -107,11 +107,7 @@ MATERIAL_ID = Path(pattern=r"^\d{1,12}$", description="Material `id` from a cour
 def read_material(request: Request, material_id: str = MATERIAL_ID, scraper: SiteScraper = Depends(current_scraper)):
     """The material as the site shows it when a row of the materials list is opened: subject, date, views, files and text."""
     material = materials.material_detail(scraper, material_id)
-    for attachment in material["attachments"]:
-        if attachment["file_no"].isdigit():
-            attachment["download"] = request.app.url_path_for(
-                "download_material_file", material_id=material_id, file_no=attachment["file_no"]
-            )
+    add_download_links(request, material["attachments"], "download_material_file", material_id=material_id)
     return material
 
 
@@ -161,11 +157,7 @@ def read_task(
 def _with_task_downloads(request: Request, lec_open_idx: str, task: dict) -> dict:
     task_id = task["id"]
     for route, key in (("download_task_file", "attachments"), ("download_submission_file", "submission_files")):
-        for attachment in task[key]:
-            if attachment["file_no"].isdigit():
-                attachment["download"] = request.app.url_path_for(
-                    route, lec_open_idx=lec_open_idx, task_id=task_id, file_no=attachment["file_no"]
-                )
+        add_download_links(request, task[key], route, lec_open_idx=lec_open_idx, task_id=task_id)
     return task
 
 

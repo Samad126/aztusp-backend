@@ -299,3 +299,19 @@ def test_an_anonymous_upload_is_refused_before_the_body_is_parsed():
 
     assert no_token.status_code == 401 and bad_token.status_code == 401
     assert 'error="invalid_token"' in no_token.headers["www-authenticate"]
+
+
+def test_download_links_are_added_only_to_attachments_with_a_file_number():
+    from app.api.files import add_download_links
+
+    class Request:
+        class app:
+            @staticmethod
+            def url_path_for(route, **params):
+                return f"/{route}/" + "/".join(f"{key}={value}" for key, value in sorted(params.items()))
+
+    attachments = [{"file_no": "2", "download": ""}, {"file_no": "", "download": ""}]
+
+    add_download_links(Request, attachments, "download_x", notice_id="9")
+
+    assert attachments == [{"file_no": "2", "download": "/download_x/file_no=2/notice_id=9"}, {"file_no": "", "download": ""}]

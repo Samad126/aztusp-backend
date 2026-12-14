@@ -210,7 +210,7 @@ app/
   db/                PostgreSQL store: one UserStore built from accounts (sessions, cookies, passwords), notifications,
                      telegram and photos; models.py holds the records it returns
   photos.py          profile photo size limit and format check (read from the file's first bytes)
-  schemas.py         request/response models
+  schemas/           request/response models by area (common, auth, notifications, me, courses); import them from app.schemas
   api/
     deps.py          settings, user store and per-request authenticated scraper
     errors.py        exception -> HTTP status handlers, shared error responses
@@ -221,7 +221,8 @@ app/
     cookies.py       shares session cookies across portal subdomains
     parsing.py       HTML table/pair parsing and field-name translation
     targets.py       what to scrape (CSS selectors) and the field-name translations
-    courses.py       course list and lecture plan scraping
+    courses.py       course list, tabs, scores, attendance and lecture plan: the requests and the public functions
+    course_parsing.py the pure HTML reading those use (tables, score grids, attendance journal, plan)
     notices.py       notice detail and attachment download
     materials.py     course material detail (text and files) and file download
     tasks.py         course task detail (text, links, files), file download and handing in work
