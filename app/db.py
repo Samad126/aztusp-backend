@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 import psycopg
+from psycopg_pool import ConnectionPool
 from cryptography.fernet import Fernet, InvalidToken
 from psycopg.types.json import Jsonb
 
@@ -23,6 +24,10 @@ SESSION_MAX_DAYS = 90
 REUSE_GRACE_SECONDS = 60
 # A student can be signed in on several devices at once, each with its own session. The oldest ones go beyond this.
 MAX_SESSIONS = 10
+# Connections kept for the requests of one process. The API answers on a thread pool of about 40, most of whose
+# requests spend their time on the university site, not the database; Postgres allows 100 connections in all.
+POOL_SIZE = 12
+POOL_WAIT_SECONDS = 10
 START_PAGES = ("home", "courses", "schedule", "grades", "attendance", "notices")
 
 SCHEMA = (
@@ -270,16 +275,31 @@ class UserStore:
     """Users, their signed-in devices (sessions, with the refresh token stored hashed and an expiry), their site session cookies and site password (both stored encrypted),
     the change notifications of students who turned them on, their Telegram chats, and their profile photos."""
 
-    def __init__(self, database_url: str, secret_key: str):
+    def __init__(self, database_url: str, secret_key: str, pool_size: int = POOL_SIZE):
         self.database_url = database_url
         self.fernet = Fernet(secret_key.encode())
         self._create_schema()
+        # Opened after the schema exists, so start-up still waits for a database that is not ready yet (above).
+        self._pool = ConnectionPool(
+            database_url,
+            min_size=1,
+            max_size=pool_size,
+            # A request waits this long for a free connection, then fails instead of piling up.
+            timeout=POOL_WAIT_SECONDS,
+            # A connection the database closed meanwhile (a restart) is replaced before it is handed out.
+            check=ConnectionPool.check_connection,
+            open=True,
+        )
+
+    def close(self) -> None:
+        """Close the pooled connections (at shutdown, and in tests, which make a store each)."""
+        self._pool.close()
 
     def _create_schema(self, attempts: int = 15, delay: float = 2.0) -> None:
         """Create tables, waiting for the database to accept connections (it may still be starting)."""
         for attempt in range(1, attempts + 1):
             try:
-                with self._connect() as db:
+                with psycopg.connect(self.database_url) as db:
                     for statement in SCHEMA:
                         db.execute(statement)
                 return
@@ -289,9 +309,9 @@ class UserStore:
                 log.warning("Database not ready (%s), retry %s/%s", str(exc).strip(), attempt, attempts)
                 time.sleep(delay)
 
-    def _connect(self) -> psycopg.Connection:
-        # `with` commits (or rolls back) and closes the connection.
-        return psycopg.connect(self.database_url)
+    def _connect(self):
+        # `with` takes a connection from the pool, commits (or rolls back) and gives it back.
+        return self._pool.connection()
 
     def upsert_login(self, site_username: str, cookies: str, password: str) -> Login:
         """Create or update the user after a successful site login; returns a new session for this device.

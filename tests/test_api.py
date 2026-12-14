@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from dataclasses import replace
 
+import psycopg
 import pytest
 import requests
 from cryptography.fernet import Fernet
@@ -31,7 +32,8 @@ def store():
     store = UserStore(DATABASE_URL, Fernet.generate_key().decode())
     with store._connect() as db:
         db.execute("TRUNCATE users CASCADE")
-    return store
+    yield store
+    store.close()
 
 
 @pytest.fixture
@@ -901,3 +903,51 @@ def test_two_accounts_linking_the_same_telegram_chat_at_once_do_not_clash(store)
                 result.result()  # raises the database error if one of the two hit the unique constraint
         owners = [user for user in (first, second) if store.get_telegram_chat(user) == chat]
         assert len(owners) == 1
+
+
+# The connection pool.
+
+
+def test_calls_reuse_a_few_connections_instead_of_opening_one_each(store):
+    pids = set()
+    for _ in range(40):
+        with store._connect() as db:
+            pids.add(db.execute("SELECT pg_backend_pid()").fetchone()[0])
+
+    assert len(pids) <= 2
+
+
+def test_many_threads_share_a_small_pool_without_errors():
+    from concurrent.futures import ThreadPoolExecutor
+
+    small = UserStore(DATABASE_URL, Fernet.generate_key().decode(), pool_size=3)
+    try:
+        def work(number):
+            with small._connect() as db:
+                return db.execute("SELECT %s::int", (number,)).fetchone()[0]
+
+        with ThreadPoolExecutor(20) as pool:
+            assert sorted(pool.map(work, range(100))) == list(range(100))
+    finally:
+        small.close()
+
+
+def test_a_connection_the_database_closed_is_replaced(store):
+    with store._connect() as db:
+        db.execute("SELECT 1")
+    # As after a database restart: the server ends every pooled connection.
+    with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
+        admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname = current_database()")
+
+    with store._connect() as db:
+        assert db.execute("SELECT 1").fetchone() == (1,)
+
+
+def test_a_failed_transaction_does_not_leak_into_the_next_call(store):
+    with pytest.raises(RuntimeError):
+        with store._connect() as db:
+            db.execute("CREATE TEMP TABLE leak (x int)")
+            raise RuntimeError("boom")
+
+    with store._connect() as db:
+        assert db.execute("SELECT to_regclass('pg_temp.leak')").fetchone()[0] is None

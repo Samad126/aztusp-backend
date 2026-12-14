@@ -51,16 +51,17 @@ TAGS = [
 async def lifespan(app: FastAPI):
     # Connect and create tables now, so a bad config or unreachable database stops startup
     # with a clear error instead of failing every request later. The timetable config is checked the same way.
-    get_store()
+    store = get_store()
     get_timetable_source()
     yield
+    store.close()
 
 app = FastAPI(
     lifespan=lifespan,
     title="AZTUSP Backend",
     summary="Per-user scraping API for the university student portal.",
     description=DESCRIPTION,
-    version="9.1.5",
+    version="9.1.6",
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=TAGS,
 )

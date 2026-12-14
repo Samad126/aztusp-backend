@@ -944,7 +944,8 @@ def store():
     store = UserStore(DATABASE_URL, Fernet.generate_key().decode())
     with store._connect() as db:
         db.execute("TRUNCATE users CASCADE")
-    return store
+    yield store
+    store.close()
 
 
 def signed_in(store, username, cookies, password):
@@ -1085,7 +1086,7 @@ def test_absence_snapshots_from_the_old_table_move_to_course_snapshots(store):
         db.execute("CREATE TABLE absence_snapshots (user_id BIGINT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         db.execute("INSERT INTO absence_snapshots (user_id, data) VALUES (%s, %s)", (user.id, Jsonb({"courses": [{"lec_open_idx": "7"}]})))
 
-    UserStore(DATABASE_URL, Fernet.generate_key().decode())  # starts up on the old database, as the API does
+    UserStore(DATABASE_URL, Fernet.generate_key().decode()).close()  # starts up on the old database, as the API does
 
     assert store.load_course_snapshot(user.id, "attendance") == {"courses": [{"lec_open_idx": "7"}]}
     with store._connect() as db:
