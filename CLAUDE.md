@@ -22,6 +22,8 @@ FastAPI service that signs in to the AzTU student portal as the user and returns
 - A portal failure must not crash a whole page: catch `requests.RequestException` / `CourseNotFound`, log, carry on.
 - Keep scrapers pure on `BeautifulSoup`; network calls go through `SiteScraper` (`fetch`, `post_page`, `_request`).
 - Comments explain *why* (portal quirks), not what.
+- `tests/test_structure.py` keeps the layers (`db`, `scraping`, `schemas`, `timetable` and `watcher` import only the areas listed there; only `main` imports `api`)
+  and caps a file at 420 lines. A failure means split or re-layer the change, not raise the limit.
 - Schema changes are a new numbered step at the end of `MIGRATIONS` in `app/migrations.py` (never edit a released step). Each step runs once, in one
   transaction under a database lock; `tests/test_migrations.py` shows how to test one.
 
