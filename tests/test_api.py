@@ -16,7 +16,7 @@ from app.config import Settings
 from app.db import UserStore
 from app.main import app
 from app.photos import MAX_PHOTO_BYTES
-from app.scraping import courses, grades, materials
+from app.scraping import attendance as attendance_scraping, courses, grades, materials
 from app.scraping.client import BadCredentials, LoginError, SiteScraper
 from app.scraping.materials import MaterialNotFound
 from app.scraping.notices import FileNotFound
@@ -864,6 +864,16 @@ def test_one_address_is_stopped_after_thirty_wrong_passwords_across_accounts(cli
 
     assert attempt(client, username="fresh", password="good").status_code == 429
     assert attempt(client, username="fresh", password="good", ip="2.2.2.2").status_code == 200
+
+
+def test_the_endpoint_returns_the_overview_for_a_signed_in_student(client, monkeypatch):
+    monkeypatch.setattr(attendance_scraping, "all_attendance", lambda scraper: {"courses": [{"course": {"lec_open_idx": "1", "sem_code": "S", "name": "Math", "path": "/a"}, "attendance": None, "error": "x"}]})
+    headers = login(client)
+
+    response = client.get("/api/v1/me/attendance", headers=headers)
+
+    assert response.status_code == 200 and response.json()["courses"][0]["error"] == "x"
+    assert client.get("/api/v1/me/attendance").status_code == 401
 
 
 def test_the_slow_endpoints_are_limited_per_user(client, monkeypatch):

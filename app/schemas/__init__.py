@@ -4,7 +4,7 @@ from .common import Attachment, Detail, OkResponse, PageEnvelope, ScrapeResult, 
 from .auth import Credentials, Preferences, TokenResponse
 from .notifications import NotificationSettings, NotificationsIn, NotificationsOut, TelegramLink, TelegramStatus
 from .me import CourseGrades, CourseResult, GradesPage, NoticeDetail, NoticeRow, NoticesPage, NoticesTables, ProfilePage, ProfilePairs, SchedulePage, ScheduleSections, ScoresPage, ScoresSections, ScoresStudentRow, ScoresTables, ScoresTotals, SemesterCourses, SemesterSummary, StudentInfo
-from .courses import AttendanceMark, AttendanceSession, AttendanceStudent, Course, CourseAttendance, CourseItems, CourseScores, LecturePlan, MaterialDetail, PlanBlock, ScoreComponent, TaskDetail
+from .courses import AttendanceMark, AttendanceOverview, CourseAttendanceEntry, AttendanceSession, AttendanceStudent, Course, CourseAttendance, CourseItems, CourseScores, LecturePlan, MaterialDetail, PlanBlock, ScoreComponent, TaskDetail
 
 __all__ = [
     "Attachment",
@@ -19,6 +19,8 @@ __all__ = [
     "CourseScores",
     "Credentials",
     "Detail",
+    "AttendanceOverview",
+    "CourseAttendanceEntry",
     "GradesPage",
     "LecturePlan",
     "MaterialDetail",

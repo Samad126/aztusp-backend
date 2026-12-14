@@ -6,6 +6,7 @@ from ...db import User, UserStore
 from ...photos import MAX_PHOTO_BYTES, sniff_image_type
 from ...schemas import (
     Detail,
+    AttendanceOverview,
     GradesPage,
     NoticeDetail,
     NoticesPage,
@@ -14,7 +15,7 @@ from ...schemas import (
     SchedulePage,
     ScoresPage,
 )
-from ...scraping import grades, notices
+from ...scraping import attendance, grades, notices
 from ...scraping.client import SiteScraper
 from ...scraping.targets import TARGETS_BY_NAME
 from ...timetable import service as timetable
@@ -64,6 +65,18 @@ def read_grades(scraper: SiteScraper = Depends(current_scraper), _: None = Depen
     """Quiz 1, midterm, quiz 2, individual work and final for each current course, put together from the course pages
     and the scores page. Slow: it reads every course, so cache the result."""
     return grades.current_grades(scraper)
+
+
+@router.get(
+    "/attendance",
+    summary="Attendance journal of every current course",
+    response_model=AttendanceOverview,
+    responses={**UNAUTHORIZED, 429: {"model": Detail, "description": "Too many requests; see `Retry-After`."}, **SITE_DOWN},
+)
+def read_attendance(scraper: SiteScraper = Depends(current_scraper), _: None = Depends(limit_heavy)):
+    """The attendance journal of each current course (the same as `GET /courses/{lec_open_idx}/attendance`), read with the
+    dashboard fetched once. A course whose page cannot be read has `error` and no journal. Slow: cache the result."""
+    return attendance.all_attendance(scraper)
 
 
 for _resource, (_target, _summary, _model) in PAGES.items():

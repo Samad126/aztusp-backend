@@ -46,6 +46,7 @@ raw OpenAPI document is at `/openapi.json`.
 | `GET` | `/health` | – | Health check (unversioned) |
 | `GET` | `/api/v1/me/profile` | ✔ | Student profile |
 | `GET` | `/api/v1/me/scores` | ✔ | Scores and semester results |
+| `GET` | `/api/v1/me/attendance` | ✔ | The attendance journal of every current course in one call (each entry is `course` plus `attendance`, or `error` when that course's page could not be read). The dashboard is fetched once, so it costs two portal requests per course, not three. Slow: cache it |
 | `GET` | `/api/v1/me/grades` | ✔ | Current semester grades per course (quiz 1, midterm, quiz 2, individual work, final). Slow, since it reads every course; cache it |
 | `GET` | `/api/v1/me/schedule` | ✔ | Lecture timetable, read from the schedule channel's PDFs: one row per session in `sections`. Empty when none is found. See [Timetable](#timetable) |
 | `GET` | `/api/v1/me/notices` | ✔ | Notices |
@@ -100,7 +101,7 @@ Errors are returned as `{"detail": "..."}`:
 | `413` | The profile photo is larger than 10 MB (`PUT /me/photo`) |
 | `415` | The uploaded file is not a JPEG, PNG or WebP image (`PUT /me/photo`) |
 | `422` | Invalid notification settings, no email and no Telegram connected, no saved password (log in again) |
-| `429` | Too many requests. Five wrong passwords for one account, or thirty from one address, lock sign-in for 15 minutes; `GET /me/grades` and `GET /me/schedule` allow 12 calls a minute per student. `Retry-After` says how many seconds to wait |
+| `429` | Too many requests. Five wrong passwords for one account, or thirty from one address, lock sign-in for 15 minutes; `GET /me/grades`, `GET /me/attendance` and `GET /me/schedule` allow 12 calls a minute per student. `Retry-After` says how many seconds to wait |
 | `502` | The university site could not be reached or failed |
 | `503` | Telegram is not set up on the server (`TELEGRAM_BOT_USERNAME` is missing) |
 

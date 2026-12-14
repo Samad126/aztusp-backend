@@ -82,6 +82,16 @@ class CourseAttendance(BaseModel):
     students: list[AttendanceStudent] = Field(description="Every student row on the page, in page order.")
 
 
+class CourseAttendanceEntry(BaseModel):
+    course: Course = Field(description="The course, as listed by `GET /courses`.")
+    attendance: CourseAttendance | None = Field(description="Its attendance journal; `null` when `error` is set.")
+    error: str | None = Field(description="Why the journal could not be read; `null` when it was.")
+
+
+class AttendanceOverview(BaseModel):
+    courses: list[CourseAttendanceEntry] = Field(description="Every current course in dashboard order, each with its attendance journal.")
+
+
 class LecturePlan(BaseModel):
     params: dict[str, str] = Field(description="Ids that identify the course on the site.")
     course: str | None = Field(description="Course heading as shown on the site.")
