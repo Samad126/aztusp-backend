@@ -137,7 +137,13 @@ def download_notice_file(
         "requestBody": {
             "required": True,
             "description": f"The image file itself, not a form. JPEG, PNG or WebP, {MAX_PHOTO_BYTES // (1024 * 1024)} MB at most.",
-            "content": {content_type: {"schema": {"type": "string", "format": "binary"}} for content_type in PHOTO_TYPES},
+            "content": {
+                content_type: {
+                    "schema": {"type": "string", "format": "binary"},
+                    "example": "(binary image data: the raw bytes of the file)",
+                }
+                for content_type in PHOTO_TYPES
+            },
         }
     },
     responses={
@@ -179,7 +185,13 @@ async def upload_photo(
     responses={
         200: {
             "description": "The photo, as uploaded.",
-            "content": {content_type: {"schema": {"type": "string", "format": "binary"}} for content_type in PHOTO_TYPES},
+            "content": {
+                content_type: {
+                    "schema": {"type": "string", "format": "binary"},
+                    "example": "(binary image data: the raw bytes of the file)",
+                }
+                for content_type in PHOTO_TYPES
+            },
         },
         **UNAUTHORIZED,
         404: {"model": Detail, "description": "No profile photo has been uploaded."},

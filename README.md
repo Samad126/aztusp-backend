@@ -46,11 +46,16 @@ raw OpenAPI document is at `/openapi.json`.
 | `GET` | `/health` | – | Health check (unversioned) |
 | `GET` | `/api/v1/me/profile` | ✔ | Student profile |
 | `GET` | `/api/v1/me/scores` | ✔ | Scores and semester results |
+| `GET` | `/api/v1/me/grades` | ✔ | Current semester grades per course (quiz 1, midterm, quiz 2, individual work, final). Slow, since it reads every course; cache it |
 | `GET` | `/api/v1/me/schedule` | ✔ | Lecture timetable, read from the schedule channel's PDFs: one row per session in `sections`. Empty when none is found. See [Timetable](#timetable) |
 | `GET` | `/api/v1/me/notices` | ✔ | Notices |
+| `GET` | `/api/v1/me/notices/{notice_id}` | ✔ | One notice: subject, author, date, views, attachments and text |
+| `GET` | `/api/v1/me/notices/{notice_id}/files/{file_no}` | ✔ | Download a notice attachment (Qoşma fayl) |
 | `PUT` | `/api/v1/me/photo` | ✔ | Upload or replace the profile photo (JPEG, PNG or WebP as the raw request body, 10 MB at most) |
 | `GET` | `/api/v1/me/photo` | ✔ | The profile photo |
 | `DELETE` | `/api/v1/me/photo` | ✔ | Delete the profile photo |
+| `GET` | `/api/v1/me/preferences` | ✔ | Preferences kept on the server: `start_page` (`home`, `courses`, `schedule`, `grades`, `attendance`, `notices`) and `stay_signed_in` |
+| `PUT` | `/api/v1/me/preferences` | ✔ | Replace the preferences |
 | `GET` | `/api/v1/me/notifications` | ✔ | Change notifications: channels and what is watched (grades, absent, present), status of the last check |
 | `PUT` | `/api/v1/me/notifications` | ✔ | Turn notifications on or update them, with the password saved at login |
 | `DELETE` | `/api/v1/me/notifications` | ✔ | Turn notifications off and delete the saved results |

@@ -2,7 +2,9 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
+from fastapi.routing import APIRoute
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 
 from .api.deps import get_store, get_timetable_source
 from .api.errors import register_error_handlers
@@ -56,16 +58,61 @@ async def lifespan(app: FastAPI):
     yield
     store.close()
 
+def operation_id(route: APIRoute) -> str:
+    """The handler's name (`read_grades`), not FastAPI's default that repeats the path and method, so generated clients get short method names."""
+    return route.name
+
+
 app = FastAPI(
+    generate_unique_id_function=operation_id,
     lifespan=lifespan,
     title="AZTUSP Backend",
     summary="Per-user scraping API for the university student portal.",
     description=DESCRIPTION,
-    version="9.1.14",
+    version="9.1.15",
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=TAGS,
 )
 register_error_handlers(app)
+
+
+def custom_openapi() -> dict:
+    """The generated document plus the response headers the handlers set, which FastAPI cannot see."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        summary=app.summary,
+        description=app.description,
+        license_info=app.license_info,
+        tags=app.openapi_tags,
+        routes=app.routes,
+    )
+    for path_item in schema["paths"].values():
+        for operation in path_item.values():
+            responses = operation["responses"]
+            if "401" in responses:
+                responses["401"].setdefault("headers", {})["WWW-Authenticate"] = {
+                    "description": '`Bearer error="invalid_token"` when the access token is missing or expired: call `POST /auth/refresh`.',
+                    "schema": {"type": "string"},
+                }
+            if "429" in responses:
+                responses["429"].setdefault("headers", {})["Retry-After"] = {
+                    "description": "Seconds to wait before trying again.",
+                    "schema": {"type": "integer"},
+                }
+            for content in responses.get("200", {}).get("content", {}).values():
+                if content.get("schema") == {"type": "string", "format": "binary"}:
+                    responses["200"].setdefault("headers", {})["Content-Disposition"] = {
+                        "description": "`attachment` with the file name.",
+                        "schema": {"type": "string"},
+                    }
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = custom_openapi
 
 # The web frontend lives on another origin. Auth is a bearer header, not cookies, so no credentials are needed.
 # Local development goes through the Vite proxy (same origin), so no localhost origin is allowed by default.

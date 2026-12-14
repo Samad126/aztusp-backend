@@ -15,29 +15,29 @@ Empty = dict[str, str]
 class StudentInfo(BaseModel):
     student_id: Cell = Field("", description="Student id (İdentifikator).")
     exam_password: Cell = Field("", description="Exam password (İmtahan parolu); the site often shows a placeholder.")
-    last_name: Cell = ""
-    first_name: Cell = ""
-    father_name: Cell = ""
-    id_card_number: Cell = ""
-    gender: Cell = ""
-    education_type: Cell = ""
-    english_name: Cell = ""
-    phone: Cell = ""
-    address: Cell = ""
-    mobile_phone: Cell = ""
-    study_form: Cell = ""
-    language_track: Cell = ""
-    faculty: Cell = ""
-    department: Cell = ""
-    major: Cell = ""
-    specialization: Cell = ""
-    birth_date: Cell = ""
-    year_of_study: Cell = ""
-    status: Cell = ""
-    high_school: Cell = ""
-    high_school_graduation_date: Cell = ""
-    admission_date: Cell = ""
-    graduation_date: Cell = ""
+    last_name: Cell = Field("", description="Surname.")
+    first_name: Cell = Field("", description="First name.")
+    father_name: Cell = Field("", description="Father's name.")
+    id_card_number: Cell = Field("", description="National ID card number.")
+    gender: Cell = Field("", description="Gender.")
+    education_type: Cell = Field("", description="Education level, e.g. bachelor.")
+    english_name: Cell = Field("", description="Name in Latin letters, as on the site.")
+    phone: Cell = Field("", description="Home phone.")
+    address: Cell = Field("", description="Home address.")
+    mobile_phone: Cell = Field("", description="Mobile phone.")
+    study_form: Cell = Field("", description="Study form, e.g. full-time.")
+    language_track: Cell = Field("", description="Language of instruction.")
+    faculty: Cell = Field("", description="Faculty.")
+    department: Cell = Field("", description="Department.")
+    major: Cell = Field("", description="Major (ixtisas).")
+    specialization: Cell = Field("", description="Specialization within the major.")
+    birth_date: Cell = Field("", description="Date of birth.")
+    year_of_study: Cell = Field("", description="Current year of study.")
+    status: Cell = Field("", description="Student status, e.g. active.")
+    high_school: Cell = Field("", description="School finished before university.")
+    high_school_graduation_date: Cell = Field("", description="When that school was finished.")
+    admission_date: Cell = Field("", description="Date of admission.")
+    graduation_date: Cell = Field("", description="Date of graduation; empty until set.")
 
 
 class ProfilePairs(BaseModel):
@@ -53,23 +53,23 @@ class ProfilePage(PageEnvelope):
 
 
 class ScoresStudentRow(BaseModel):
-    faculty_department: Cell = ""
-    student_id: Cell = ""
-    first_name: Cell = ""
-    status: Cell = ""
+    faculty_department: Cell = Field("", description="Faculty and department.")
+    student_id: Cell = Field("", description="Student id.")
+    first_name: Cell = Field("", description="First name.")
+    status: Cell = Field("", description="Student status.")
 
 
 class SemesterSummary(BaseModel):
     semester: Cell = Field("", description="e.g. `2026/payiz`.")
-    total_courses: Cell = ""
-    attended_courses: Cell = ""
-    total_credits: Cell = ""
-    earned_credits: Cell = ""
-    final_average: Cell = ""
+    total_courses: Cell = Field("", description="Number of courses in the semester.")
+    attended_courses: Cell = Field("", description="Number of courses taken part in.")
+    total_credits: Cell = Field("", description="Credits of all courses.")
+    earned_credits: Cell = Field("", description="Credits earned by passing.")
+    final_average: Cell = Field("", description="Average of the final scores.")
 
 
 class ScoresTables(BaseModel):
-    student: list[ScoresStudentRow] = []
+    student: list[ScoresStudentRow] = Field([], description="The student's own row; one entry.")
     semesters: list[SemesterSummary] = Field([], description="One row per semester, without the total row.")
 
 
@@ -79,8 +79,8 @@ class ScoresTotals(BaseModel):
 
 class CourseResult(BaseModel):
     course_type: Cell = Field("", description="e.g. `məcburi` (compulsory).")
-    course: Cell = ""
-    credits: Cell = ""
+    course: Cell = Field("", description="Course name.")
+    credits: Cell = Field("", description="Credits (ECTS).")
     column_4: Cell = Field("", description="Column with no title on the site (right after credits).")
     column_5: Cell = Field("", description="Column with no title on the site.")
     final_score: Cell = Field("", description="`Yekun bal`.")
@@ -90,7 +90,7 @@ class CourseResult(BaseModel):
 
 class SemesterCourses(BaseModel):
     title: str | None = Field(description="Semester heading, e.g. `2026 Tədris ili payiz Semestr`.")
-    rows: list[CourseResult]
+    rows: list[CourseResult] = Field(description="Courses of the semester with their results.")
 
 
 class ScoresSections(BaseModel):
@@ -106,9 +106,9 @@ class ScoresPage(PageEnvelope):
 
 
 class CourseGrades(BaseModel):
-    lec_open_idx: str
+    lec_open_idx: str = Field(description="Course id; use it with `/courses/{lec_open_idx}/...`.")
     code: str = Field("", description="Course code, e.g. `IT437`.")
-    course: str
+    course: str = Field(description="Course name.")
     quiz1: str | None = Field(None, description="Points for Quiz 1; `null` until graded.")
     midterm: str | None = Field(None, description="Points for the midterm.")
     quiz2: str | None = Field(None, description="Points for Quiz 2.")
@@ -145,16 +145,16 @@ class SchedulePage(PageEnvelope):
 
 class NoticeRow(BaseModel):
     id: Cell = Field("", description="Notice id; use it with `/me/notices/{notice_id}`. Empty if the row has no detail view.")
-    number: Cell = ""
-    section: Cell = ""
-    subject: Cell = ""
-    author: Cell = ""
-    created_at: Cell = ""
+    number: Cell = Field("", description="Row number in the list.")
+    section: Cell = Field("", description="Category the notice is posted under.")
+    subject: Cell = Field("", description="Subject line.")
+    author: Cell = Field("", description="Who posted it.")
+    created_at: Cell = Field("", description="When it was posted.")
     views: Cell = Field("", description="`Müraciətlərin sayı`.")
 
 
 class NoticesTables(BaseModel):
-    notices: list[NoticeRow] = []
+    notices: list[NoticeRow] = Field([], description="Notices, newest first as the site lists them.")
 
 
 class NoticesPage(PageEnvelope):
@@ -166,10 +166,10 @@ class NoticesPage(PageEnvelope):
 
 
 class NoticeDetail(BaseModel):
-    id: str
+    id: str = Field(description="Notice id.")
     url: str = Field(description="Page that was scraped.")
-    subject: str
-    author: str = ""
+    subject: str = Field(description="Subject line.")
+    author: str = Field("", description="Who posted it.")
     created_at: str = Field("", description="e.g. `2020-12-13 22:15:12`.")
     views: str = Field("", description="`Müraciətlərin sayı`.")
     attachments: list[Attachment] = Field([], description="Files attached to the notice (`Qoşma fayl`).")

@@ -85,8 +85,8 @@ def login(
 )
 def refresh(
     response: Response,
-    refresh_token: str | None = Cookie(default=None, alias=REFRESH_COOKIE, include_in_schema=False),
-    x_requested_with: str | None = Header(default=None, include_in_schema=False),
+    refresh_token: str | None = Cookie(default=None, alias=REFRESH_COOKIE, description="The refresh token cookie set by login. Browsers send it on their own (`credentials: 'include'`)."),
+    x_requested_with: str | None = Header(default=None, description="Must be `{}`; guards against cross-site requests.".format(REFRESH_HEADER_VALUE)),
     settings: Settings = Depends(get_settings),
     store: UserStore = Depends(get_store),
 ):

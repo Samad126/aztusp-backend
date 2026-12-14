@@ -10,12 +10,12 @@ from .common import Attachment
 class Course(BaseModel):
     lec_open_idx: str = Field(description="Course id; use it with `/courses/{lec_open_idx}/plan`.")
     sem_code: str | None = Field(description="Semester code the course belongs to.")
-    name: str
+    name: str = Field(description="Course name.")
     path: str = Field(description="Dashboard path of the course page.")
 
 
 class PlanBlock(BaseModel):
-    title: str
+    title: str = Field(description="Block heading, e.g. `Mövzular`.")
     rows: list[dict[str, str]] | None = Field(default=None, description="Present when the block is a table.")
     text: str | None = Field(default=None, description="Present when the block is plain text.")
 
@@ -29,7 +29,7 @@ class CourseItems(BaseModel):
 
 
 class ScoreComponent(BaseModel):
-    name: str
+    name: str = Field(description="Column title without the maximum, e.g. `Məşğələ`.")
     max: str | None = Field(
         description="Maximum points, taken from the column title, e.g. `Məşğələ(40)`. `Məşğələ` adds up the quizzes and the midterm "
         "(2 quizzes of 10 and a midterm of 20); the teacher lists each one in the tasks tab. Before the exam a course gives at most 50 points: "
@@ -42,7 +42,7 @@ class CourseScores(BaseModel):
     """Scores before the final exam. The final score is only on the scores page (`GET /me/scores`), never here."""
 
     params: dict[str, str] = Field(description="Ids that identify the course on the site.")
-    course: str | None
+    course: str | None = Field(description="Course heading as shown on the site.")
     table: list[dict[str, str]] = Field(description="The score table as shown: column title -> value, empty cells kept as `\"\"`.")
     components: list[ScoreComponent] = Field(description="The same data split into name, maximum and score per column, without the total.")
     total: str | None = Field(
@@ -64,9 +64,9 @@ class AttendanceMark(BaseModel):
 
 
 class AttendanceStudent(BaseModel):
-    number: str
-    student_id: str
-    name: str
+    number: str = Field(description="Row number.")
+    student_id: str = Field(description="Student id.")
+    name: str = Field(description="Student name.")
     marks: list[AttendanceMark] = Field(description="One entry per class meeting, in order.")
     score: str | None = Field(description="Points for attendance (`Bal`).")
     percent: str | None = Field(description="Attendance percentage (`Davamiyyət faizi`).")
@@ -74,18 +74,18 @@ class AttendanceStudent(BaseModel):
 
 class CourseAttendance(BaseModel):
     params: dict[str, str] = Field(description="Ids that identify the course on the site.")
-    course: str | None
+    course: str | None = Field(description="Course heading as shown on the site.")
     info: dict[str, str] = Field(description="Course summary: course, total_hours, weekly_hours, credits, group, teacher, period.")
     legend: dict[str, str] = Field(description="Mark codes explained on the page, e.g. `Davamiyyət`: `i/e`, `Mühazirə`: `M`.")
     header: dict[str, str | None] = Field(description="Values printed in the table header under `Bal` and `Davamiyyət faizi`: `score`, `percent`.")
-    sessions: list[AttendanceSession]
+    sessions: list[AttendanceSession] = Field(description="One entry per class meeting (column of the journal), in order.")
     students: list[AttendanceStudent] = Field(description="Every student row on the page, in page order.")
 
 
 class LecturePlan(BaseModel):
     params: dict[str, str] = Field(description="Ids that identify the course on the site.")
-    course: str | None
-    semester: str | None
+    course: str | None = Field(description="Course heading as shown on the site.")
+    semester: str | None = Field(description="Semester the plan belongs to.")
     info: dict[str, str] | None = Field(description="Professor, department, credits, hours and weeks.")
     blocks: list[PlanBlock] = Field(description="Sections of the plan, in page order.")
 

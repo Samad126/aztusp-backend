@@ -15,7 +15,7 @@ class TokenResponse(BaseModel):
         description="Access token (a signed JWT). Send it as `Authorization: Bearer <access_token>`. It lasts `expires_in` "
         "seconds; then `POST /auth/refresh` gives a new one. The refresh token is set as an httpOnly cookie, never in this body."
     )
-    token_type: Literal["bearer"] = "bearer"
+    token_type: Literal["bearer"] = Field("bearer", description="Always `bearer`.")
     expires_in: int = Field(description="Seconds until the access token expires.", examples=[900])
 
 

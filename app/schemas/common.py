@@ -8,12 +8,12 @@ class Detail(BaseModel):
 
 
 class OkResponse(BaseModel):
-    ok: bool = True
+    ok: bool = Field(True, description="Always `true`.")
 
 
 class Section(BaseModel):
     title: str | None = Field(description="Heading of the block, e.g. the semester name.")
-    rows: list[dict[str, str]]
+    rows: list[dict[str, str]] = Field(description="Table rows: column title -> value.")
 
 
 class ScrapeResult(BaseModel):
@@ -41,7 +41,7 @@ class PageEnvelope(BaseModel):
 
 
 class Attachment(BaseModel):
-    name: str
+    name: str = Field(description="File name.")
     url: str = Field(description="Link on the university site. It needs the site session, so use `download` instead.")
     file_no: str = Field("", description="File number within the notice or material (`wr_fno`).")
     download: str = Field("", description="API path that downloads the file, e.g. `/api/v1/me/notices/34/files/1`. Send the same `Authorization` header.")
