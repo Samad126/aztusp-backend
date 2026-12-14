@@ -184,3 +184,39 @@ def test_sentry_starts_with_the_options_we_pass(monkeypatch):
     finally:
         sentry_sdk.get_client().close()
         sentry_sdk.init()
+
+
+def test_student_ids_are_masked_for_the_logs():
+    from app.scraping.client import masked
+
+    assert masked("M1234567890") == "M1***90"
+    assert "234567" not in masked("M1234567890")
+    assert masked("abc") == "***"
+
+
+def test_a_download_is_marked_nosniff_and_keeps_its_length_only_when_it_was_not_compressed():
+    from app.api.files import file_response
+
+    class Upstream:
+        def __init__(self, headers):
+            self.headers = headers
+
+        def iter_content(self, chunk_size):
+            return iter([b"x"])
+
+        def close(self):
+            pass
+
+    plain = file_response(Upstream({"Content-Length": "5", "Content-Type": "application/pdf"}), "a.pdf")
+    packed = file_response(Upstream({"Content-Length": "5", "Content-Encoding": "gzip"}), "a.pdf")
+
+    assert plain.headers["x-content-type-options"] == "nosniff" and plain.headers["content-length"] == "5"
+    assert packed.headers["x-content-type-options"] == "nosniff" and "5" != packed.headers.get("content-length")
+
+
+def test_notification_columns_match_the_fields_in_order():
+    from dataclasses import fields
+
+    from app.db import NOTIFICATION_COLUMNS, Notifications
+
+    assert list(NOTIFICATION_COLUMNS) == [f.name for f in fields(Notifications)]

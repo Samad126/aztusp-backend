@@ -158,3 +158,10 @@ def test_a_handed_in_file_is_downloaded_from_the_submission_table(monkeypatch):
     assert seen == [("t_lecture_task_present", "429379", "1")]
     with pytest.raises(tasks.FileNotFound):
         tasks.open_submission_file(FakeScraper(HANDED_IN), "23855", "86617", "2")
+
+
+def test_a_hand_in_page_without_its_id_has_no_file_to_download():
+    page = HANDED_IN.replace('<input name="idx" type="hidden" value="429379"/>', "")
+
+    with pytest.raises(tasks.FileNotFound):
+        tasks.open_submission_file(FakeScraper(page), "23855", "86617", "1")

@@ -885,3 +885,19 @@ def test_a_session_inside_ninety_days_keeps_working(client, store):
 
     assert client.get("/api/v1/me/preferences", headers=headers).status_code == 200
     assert client.post("/api/v1/auth/refresh", headers=REFRESH).status_code == 200
+
+
+def test_two_accounts_linking_the_same_telegram_chat_at_once_do_not_clash(store):
+    from concurrent.futures import ThreadPoolExecutor
+
+    first = store.upsert_login("u1", "{}", "pw").user_id
+    second = store.upsert_login("u2", "{}", "pw").user_id
+
+    for round_ in range(20):
+        chat = f"chat-{round_}"
+        with ThreadPoolExecutor(2) as pool:
+            results = [pool.submit(store.set_telegram_chat, user, chat) for user in (first, second)]
+            for result in results:
+                result.result()  # raises the database error if one of the two hit the unique constraint
+        owners = [user for user in (first, second) if store.get_telegram_chat(user) == chat]
+        assert len(owners) == 1

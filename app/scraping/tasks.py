@@ -146,7 +146,7 @@ def open_submission_file(scraper: SiteScraper, lec_open_idx: str, task_id: str, 
     """Stream a file the student handed in. Returns (response, filename); raises FileNotFound if there is no such file."""
     soup, _ = _task_page(scraper, lec_open_idx, task_id)
     hidden, handed_in = _submission(soup)
-    if file_no not in handed_in:
+    if file_no not in handed_in or not hidden.get("idx"):
         raise FileNotFound(f"No file {file_no} handed in for task {task_id}")
     return open_attachment(scraper, SUBMISSION_TABLE, hidden["idx"], file_no)
 

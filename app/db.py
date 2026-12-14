@@ -249,6 +249,10 @@ class Notifications:
         return self.absent or self.present
 
 
+# The order of the columns get_notifications selects, matched to the fields of Notifications by name.
+NOTIFICATION_COLUMNS = ("email", "fields", "status", "last_checked_at", "telegram_linked", "absent", "present", "assessments", "course_scores")
+
+
 @dataclass(frozen=True)
 class Subscription:
     user_id: int
@@ -486,7 +490,7 @@ class UserStore:
                 "n.course_scores FROM notification_settings n LEFT JOIN telegram_chats t ON t.user_id = n.user_id WHERE n.user_id = %s",
                 (user_id,),
             ).fetchone()
-        return Notifications(*row) if row else None
+        return Notifications(**dict(zip(NOTIFICATION_COLUMNS, row))) if row else None
 
     def record_check(self, user_id: int, status: str) -> None:
         with self._connect() as db:
@@ -584,6 +588,9 @@ class UserStore:
     def set_telegram_chat(self, user_id: int, chat_id: str) -> None:
         """Connect a Telegram chat to an account. If another account had that chat, it moves here."""
         with self._connect() as db:
+            # Two accounts linking the same chat at once would both delete nothing and then both insert, and one would
+            # hit the unique constraint (a 500). The lock lasts until this transaction ends.
+            db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (chat_id,))
             db.execute("DELETE FROM telegram_chats WHERE chat_id = %s", (chat_id,))
             db.execute(
                 "INSERT INTO telegram_chats (user_id, chat_id) VALUES (%s, %s) "

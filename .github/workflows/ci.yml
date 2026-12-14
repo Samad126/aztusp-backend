@@ -65,7 +65,7 @@ jobs:
           SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
         run: |
           # With a deploy key and the server's host key (secrets SSH_KEY, SSH_KNOWN_HOSTS) the connection is checked
-          # against that host key. Until both are set, the old password login is used so deploys keep working.
+          # against that host key. Without them (the current setup) the password login is used.
           if [ -n "$SSH_KEY" ] && [ -n "$SSH_KNOWN_HOSTS" ]; then
             install -m 700 -d ~/.ssh
             printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
@@ -73,7 +73,6 @@ jobs:
             printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
             SSH="ssh -p 44544 -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
           else
-            echo "::warning::SSH_KEY and SSH_KNOWN_HOSTS are not set: deploying with the password and no host key check"
             command -v sshpass >/dev/null || sudo apt-get install -y sshpass
             SSH="sshpass -e ssh -p 44544 -o StrictHostKeyChecking=no"
           fi

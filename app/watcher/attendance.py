@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass
 
 from ..scraping import courses
-from ..scraping.client import SiteScraper
+from ..scraping.client import SiteScraper, masked
 from .links import CourseLink
 from .notify import Message, esc, hl, subject_for
 from .tabs import UNREADABLE, take_course_snapshot
@@ -44,7 +44,7 @@ def _own_marks(scraper: SiteScraper, course: dict, listing: list[dict]) -> dict 
 
     own = next((s for s in page["students"] if s["student_id"].strip().lower() == scraper.username.strip().lower()), None)
     if own is None:
-        log.warning("Course %s: no journal row for %s among %d students", idx, scraper.username, len(page["students"]))
+        log.warning("Course %s: no journal row for %s among %d students", idx, masked(scraper.username), len(page["students"]))
         return None
 
     dates = {session["number"]: session["date"] for session in page["sessions"]}

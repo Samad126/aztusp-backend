@@ -183,7 +183,7 @@ def task_scores(scraper: SiteScraper, lec_open_idx: str, task_ids: list[str]) ->
     if not task_ids:
         return {}
     url = urljoin(scraper.settings.dashboard_url, "/studies/lecture_task_ajax2.php")
-    response = scraper._request("GET", url, params={"lec_open_idx": lec_open_idx, "t_idx_arr[]": task_ids}, headers={"X-Requested-With": "XMLHttpRequest"})
+    response = scraper.request("GET", url, params={"lec_open_idx": lec_open_idx, "t_idx_arr[]": task_ids}, headers={"X-Requested-With": "XMLHttpRequest"})
     response.raise_for_status()
     try:
         rows = json.loads(response.text.strip())["rows"]

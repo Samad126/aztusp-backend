@@ -60,6 +60,11 @@ class BadCredentials(LoginError):
     """The site rejected the username or password."""
 
 
+def masked(username: str) -> str:
+    """A student id for the logs: enough to tell accounts apart while debugging, not the whole id."""
+    return f"{username[:2]}***{username[-2:]}" if len(username) > 5 else "***"
+
+
 def dump_cookies(jar: RequestsCookieJar) -> str:
     return json.dumps(
         [
@@ -118,9 +123,13 @@ class SiteScraper:
             try:
                 load_cookies(self.session.cookies, cookies)
             except (ValueError, TypeError, KeyError) as exc:
-                log.warning("Could not restore saved cookies for %s: %s", username, exc)
+                log.warning("Could not restore saved cookies for %s: %s", masked(username), exc)
 
         self._lock = threading.Lock()
+
+    def request(self, method: str, url: str, **kwargs) -> requests.Response:
+        """A request with this session, for modules that read portal endpoints the page helpers do not cover."""
+        return self._request(method, url, **kwargs)
 
     def login(self, password: str) -> None:
         with self._lock:
@@ -136,7 +145,7 @@ class SiteScraper:
         if not _has_target_content(soup, target):
             # Not the page we asked for: the saved session may be dead in a way that is not a redirect. Students who stay
             # signed in get a new session and one more try; for the others the page is read as it is.
-            log.warning("%s: %s has none of its expected elements: %s", self.username, target.name, describe_page(soup))
+            log.warning("%s: %s has none of its expected elements: %s", masked(self.username), target.name, describe_page(soup))
             if self.sign_in_again():
                 soup = self.fetch(url, headers=PJAX_HEADERS if target.pjax else None)
 
@@ -264,7 +273,7 @@ class SiteScraper:
         if sign_in.status_code in REJECTED_STATUSES:
             raise BadCredentials("Incorrect username or password")
         sign_in.raise_for_status()
-        log.info("Signed in to the SSO as %s", self.username)
+        log.info("Signed in to the SSO as %s", masked(self.username))
 
         if sign_in.json().get("systemChoiceRequired"):
             self._sso_post(SSO_SELECT_SYSTEM_PATH, {"system": DASHBOARD_SYSTEM})
@@ -276,7 +285,7 @@ class SiteScraper:
             raise LoginError("The dashboard did not accept the sign-in")
 
         self._save_cookies()
-        log.info("Logged in as %s", self.username)
+        log.info("Logged in as %s", masked(self.username))
 
     def _sso_post(self, path: str, body: dict) -> requests.Response:
         """POST JSON to the SSO's API. The sign-in was already accepted, so any failure here is raised."""
