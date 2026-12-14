@@ -56,6 +56,10 @@ class LoginError(RuntimeError):
     pass
 
 
+class OffSiteRequest(requests.RequestException):
+    """A request (or a redirect) to an address outside the portal's domain, which is never followed."""
+
+
 class BadCredentials(LoginError):
     """The site rejected the username or password."""
 
@@ -308,6 +312,7 @@ class SiteScraper:
         from login.example.com to dashboard.example.com carries the session cookie.
         """
         for _ in range(MAX_REDIRECTS):
+            self._check_on_site(url)
             response = self.session.request(
                 method, url, timeout=self.settings.timeout, allow_redirects=False, **kwargs
             )
@@ -321,6 +326,16 @@ class SiteScraper:
                 method, kwargs = "GET", {}
 
         raise requests.TooManyRedirects(f"More than {MAX_REDIRECTS} redirects, last URL: {url}")
+
+    def _check_on_site(self, url: str) -> None:
+        """Every address the scraper requests comes from page content or a redirect, so it must be https and on BASE_DOMAIN
+        (the login and dashboard hosts are checked against it at start-up). Otherwise a link on a page, or a redirect,
+        could make this server fetch an address of its own network, or send the student's cookies elsewhere."""
+        parts = urlparse(url)
+        host = (parts.hostname or "").lower()
+        base = self.settings.base_domain
+        if parts.scheme != "https" or not (host == base or host.endswith("." + base)):
+            raise OffSiteRequest(f"Refused a request outside {base}: {parts.scheme}://{host}")
 
     def _looks_logged_out(self, response: requests.Response, password_page: bool = False) -> bool:
         # The dashboard sends a signed-out visitor to the SSO host, and that host only serves the sign-in page.

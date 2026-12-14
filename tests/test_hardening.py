@@ -220,3 +220,82 @@ def test_notification_columns_match_the_fields_in_order():
     from app.db import NOTIFICATION_COLUMNS, Notifications
 
     assert list(NOTIFICATION_COLUMNS) == [f.name for f in fields(Notifications)]
+
+
+# Requests stay on the portal's domain.
+
+
+class _Answer:
+    def __init__(self, status=200, location=None, url="https://l.example.com/"):
+        self.status_code = status
+        self.headers = {"Location": location} if location else {}
+        self.url = url
+
+
+def _scraper(monkeypatch, answers):
+    from app.scraping import client
+    from app.scraping.client import SiteScraper
+
+    settings = Settings("k", "db", "example.com", "https://l.example.com/", "https://d.example.com/", 5.0)
+    scraper = SiteScraper(settings, "u1")
+    asked = []
+
+    def fake_request(method, url, **kwargs):
+        asked.append(url)
+        return answers.pop(0)
+
+    monkeypatch.setattr(scraper.session, "request", fake_request)
+    monkeypatch.setattr(client, "share_cookies_across_subdomains", lambda *args: None)
+    return scraper, asked
+
+
+def test_the_scraper_follows_redirects_between_portal_hosts(monkeypatch):
+    scraper, asked = _scraper(monkeypatch, [_Answer(302, "https://d.example.com/home"), _Answer(200, url="https://d.example.com/home")])
+
+    scraper._request("GET", "https://l.example.com/")
+
+    assert asked == ["https://l.example.com/", "https://d.example.com/home"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://d.example.com/", "https://evil.test/", "https://example.com.evil.test/", "https://169.254.169.254/latest/", "https://notexample.com/", "file:///etc/passwd"],
+)
+def test_the_scraper_refuses_addresses_outside_the_portal(monkeypatch, url):
+    from app.scraping.client import OffSiteRequest
+
+    scraper, asked = _scraper(monkeypatch, [])
+
+    with pytest.raises(OffSiteRequest):
+        scraper._request("GET", url)
+    assert asked == []
+
+
+def test_the_scraper_refuses_a_redirect_that_leaves_the_portal(monkeypatch):
+    from app.scraping.client import OffSiteRequest
+
+    scraper, asked = _scraper(monkeypatch, [_Answer(302, "https://evil.test/steal")])
+
+    with pytest.raises(OffSiteRequest):
+        scraper._request("GET", "https://l.example.com/")
+    assert asked == ["https://l.example.com/"]
+
+
+# An upload is refused before its body is read when the caller has no valid token.
+
+
+def test_an_anonymous_upload_is_refused_before_the_body_is_parsed():
+    from app.api import deps
+
+    app.dependency_overrides[deps.get_settings] = lambda: Settings("k", "db", "example.com", "https://l.example.com/", "https://d.example.com/", 5.0)
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        # Not a valid multipart body: if it were parsed first, the answer would be a 400 or 422, not a 401.
+        garbage = {"Content-Type": "multipart/form-data; boundary=zzz"}
+        no_token = client.post("/api/v1/courses/1/tasks/2/submission", content=b"not multipart", headers=garbage)
+        bad_token = client.post("/api/v1/courses/1/tasks/2/submission", content=b"not multipart", headers={**garbage, "Authorization": "Bearer nonsense"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert no_token.status_code == 401 and bad_token.status_code == 401
+    assert 'error="invalid_token"' in no_token.headers["www-authenticate"]

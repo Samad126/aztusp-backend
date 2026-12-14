@@ -7,6 +7,7 @@ from ...scraping.client import SiteScraper
 from ..deps import current_scraper
 from ..errors import SITE_DOWN, UNAUTHORIZED
 from ..files import file_response
+from ..routes import SignedInFirstRoute
 
 router = APIRouter(prefix="/courses", tags=["Courses"])
 
@@ -191,19 +192,6 @@ def download_task_file(
     return file_response(upstream, filename)
 
 
-@router.post(
-    "/{lec_open_idx}/tasks/{task_id}/submission",
-    summary="Hand in work for a course task (İşin verilmə)",
-    response_model=TaskDetail,
-    responses={
-        **UNAUTHORIZED,
-        **TASK_NOT_FOUND,
-        409: {"model": Detail, "description": "The task takes no work (`can_submit` is false), or both file slots are used: delete a file first."},
-        413: {"model": Detail, "description": "A file is over 20 MB."},
-        422: {"description": "Not one or two files."},
-        **SITE_DOWN,
-    },
-)
 def submit_task(
     request: Request,
     lec_open_idx: str = LEC_OPEN_IDX,
@@ -225,6 +213,25 @@ def submit_task(
             raise HTTPException(413, "A file is over 20 MB")
         files.append((upload.filename or "file", content, upload.content_type or "application/octet-stream"))
     return _with_task_downloads(request, lec_open_idx, tasks.submit_task(scraper, lec_open_idx, task_id, files))
+
+
+# Registered by hand so its route class can refuse an anonymous upload before the body is parsed (see SignedInFirstRoute).
+router.add_api_route(
+    "/{lec_open_idx}/tasks/{task_id}/submission",
+    submit_task,
+    methods=["POST"],
+    summary="Hand in work for a course task (İşin verilmə)",
+    response_model=TaskDetail,
+    responses={
+        **UNAUTHORIZED,
+        **TASK_NOT_FOUND,
+        409: {"model": Detail, "description": "The task takes no work (`can_submit` is false), or both file slots are used: delete a file first."},
+        413: {"model": Detail, "description": "A file is over 20 MB."},
+        422: {"description": "Not one or two files."},
+        **SITE_DOWN,
+    },
+    route_class_override=SignedInFirstRoute,
+)
 
 
 SUBMISSION_FILE_NO = Path(pattern=r"^[12]$", description="`file_no` from the task's `submission_files`.")
