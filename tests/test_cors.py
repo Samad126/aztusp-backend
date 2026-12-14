@@ -20,3 +20,9 @@ def test_preflight_allows_the_frontend_methods(method, path):
     assert response.headers["access-control-allow-origin"] == ORIGIN
     assert method in response.headers["access-control-allow-methods"].split(", ")
     assert "authorization" in response.headers["access-control-allow-headers"].lower()
+
+
+def test_the_frontend_may_read_retry_after():
+    response = TestClient(app).get("/health", headers={"Origin": ORIGIN})
+
+    assert "retry-after" in response.headers["access-control-expose-headers"].lower()

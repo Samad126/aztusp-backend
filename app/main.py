@@ -60,7 +60,7 @@ app = FastAPI(
     title="AZTUSP Backend",
     summary="Per-user scraping API for the university student portal.",
     description=DESCRIPTION,
-    version="9.1.0",
+    version="9.1.1",
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=TAGS,
 )
@@ -84,8 +84,9 @@ app.add_middleware(
     # X-Requested-With is required by POST /auth/refresh. Credentials let the browser send the refresh token cookie.
     allow_headers=["Authorization", "Content-Type", "X-Requested-With", "sentry-trace", "baggage"],
     allow_credentials=True,
+    # Retry-After tells the frontend how long a 429 (too many sign-in attempts) lasts.
     # WWW-Authenticate tells the frontend that a 401 is an expired access token (refresh) and not a site session.
-    expose_headers=["Content-Disposition", "WWW-Authenticate"],
+    expose_headers=["Content-Disposition", "WWW-Authenticate", "Retry-After"],
 )
 
 # Health stays unversioned: Docker, CI and the reverse proxy probe it.
