@@ -84,9 +84,10 @@ def _init_sentry(service: str) -> None:
         # 0 would send no traces at all; a low rate keeps the quota safe in production.
         traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
         release=os.getenv("SENTRY_RELEASE") or None,
-        # Frame locals would carry passwords and cookies into events; the request is scrubbed in scrub_event.
-        include_local_variables=False,
-        send_default_pii=False,
+        # Frame locals would carry passwords and cookies into events, and the user's address and name are not needed;
+        # the request itself is scrubbed in scrub_event. (sentry-sdk 3 replaced include_local_variables and
+        # send_default_pii with data_collection.)
+        data_collection={"stack_frame_variables": False, "user_info": False},
         _experiments={"agent_setup_complete": True},
         before_send=scrub_event,
         before_breadcrumb=scrub_breadcrumb,

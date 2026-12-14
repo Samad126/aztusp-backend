@@ -167,3 +167,20 @@ def test_a_sliding_window_does_not_grow_without_end(monkeypatch):
         window.hit(str(number))
 
     assert len(window._events) <= 50
+
+
+def test_sentry_starts_with_the_options_we_pass(monkeypatch):
+    """Starts the real client (no network at start) so an option this sentry-sdk does not know fails here, not in production."""
+    import sentry_sdk
+
+    from app import observability
+
+    monkeypatch.setenv("SENTRY_DSN", "https://public@o0.ingest.sentry.io/1")
+    try:
+        observability._init_sentry("test")
+        collection = sentry_sdk.get_client().options["data_collection"]
+        assert collection["stack_frame_variables"] is False
+        assert collection["user_info"] is False
+    finally:
+        sentry_sdk.get_client().close()
+        sentry_sdk.init()
