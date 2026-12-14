@@ -16,3 +16,9 @@ samples/
 
 # Log files (app/observability.py)
 logs/
+
+# Telegram sessions, keys and private env files
+*.session
+*.session-journal
+.env.*
+!.env.example

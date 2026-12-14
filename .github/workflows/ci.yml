@@ -9,6 +9,10 @@ on:
 
 # Serialise deploys: two overlapping `docker compose up --build` runs against the
 # same checkout would collide. Let an in-flight deploy finish instead of cancelling it.
+# The jobs only read the repository.
+permissions:
+  contents: read
+
 concurrency:
   group: deploy-aztusp-backend
   cancel-in-progress: false
@@ -27,8 +31,8 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
           cache: pip
@@ -37,6 +41,16 @@ jobs:
       - name: Docker image builds
         run: docker build -t aztusp-backend .
 
+  # Known vulnerabilities in the dependencies. Not required for the deploy, so an advisory published today does not block a fix.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      - run: pip-audit -r requirements.txt
 
   deploy:
     needs: test
@@ -45,10 +59,25 @@ jobs:
     steps:
       - name: Deploy to server
         env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSHPASS: ${{ secrets.SSH_PASSWORD }}
+          SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
         run: |
-          command -v sshpass >/dev/null || sudo apt-get install -y sshpass
-          sshpass -e ssh -p 44544 -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} << 'EOF'
+          # With a deploy key and the server's host key (secrets SSH_KEY, SSH_KNOWN_HOSTS) the connection is checked
+          # against that host key. Until both are set, the old password login is used so deploys keep working.
+          if [ -n "$SSH_KEY" ] && [ -n "$SSH_KNOWN_HOSTS" ]; then
+            install -m 700 -d ~/.ssh
+            printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            SSH="ssh -p 44544 -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          else
+            echo "::warning::SSH_KEY and SSH_KNOWN_HOSTS are not set: deploying with the password and no host key check"
+            command -v sshpass >/dev/null || sudo apt-get install -y sshpass
+            SSH="sshpass -e ssh -p 44544 -o StrictHostKeyChecking=no"
+          fi
+          $SSH "$SSH_TARGET" << 'EOF'
             set -e
 
             # Must already be a git clone of this repo, with a .env next to docker-compose.yml.

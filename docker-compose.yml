@@ -27,6 +27,9 @@ services:
       LOG_DIR: /srv/logs
     volumes:
       - logs:/srv/logs  # api.log survives restarts and crashes
+    # The service needs no extra rights: no capabilities, and no way to gain new privileges inside the container.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy
@@ -42,6 +45,9 @@ services:
       LOG_DIR: /srv/logs
     volumes:
       - logs:/srv/logs  # watcher.log
+    # The service needs no extra rights: no capabilities, and no way to gain new privileges inside the container.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy
