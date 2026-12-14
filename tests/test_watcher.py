@@ -1030,12 +1030,12 @@ def test_a_wrong_password_status_clears_when_settings_are_saved_again(store):
 
 
 @needs_database
-def test_a_new_saved_password_clears_a_wrong_password_status(store):
+def test_logging_in_with_a_new_password_clears_a_wrong_password_status(store):
     user = signed_in(store, "M1", "{}", "old-pass")
     store.set_notifications(user.id, Notifications("student@example.com", ["grade"]))
     store.record_check(user.id, "wrong_password")
 
-    store.save_password(user.id, "new-pass")
+    store.upsert_login("M1", "{}", "new-pass")  # the student logs in again with the password the site accepts now
 
     assert store.get_notifications(user.id).status == "ok"
     assert store.saved_password(user.id) == "new-pass"

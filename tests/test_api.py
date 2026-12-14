@@ -243,6 +243,12 @@ def test_docs_expose_only_new_names(client):
 NOTIFICATIONS = {"email": "student@example.com", "grades": True}
 
 
+def password_changed_on_the_site(store, user_id, password="bad"):
+    """Only the saved copy differs from the site's password, as when a student changes it on the portal itself."""
+    with store._connect() as db:
+        db.execute("UPDATE users SET password_enc = %s WHERE id = %s", (store.fernet.encrypt(password.encode()), user_id))
+
+
 def user_of(store, headers):
     return store.get_by_session(*decode_access(SETTINGS, headers["Authorization"].removeprefix("Bearer ")))
 
@@ -278,7 +284,7 @@ def test_the_time_of_the_last_check_is_read_back_and_cleared_by_saving_again(cli
 
 def test_a_saved_password_the_site_rejects_blocks_notifications(client, store):
     headers = login(client)
-    store.save_password(user_of(store, headers).id, "bad")  # as if the password was changed on the site
+    password_changed_on_the_site(store, user_of(store, headers).id)
 
     assert client.put("/api/v1/me/notifications", json=NOTIFICATIONS, headers=headers).status_code == 401
     assert client.get("/api/v1/me/notifications", headers=headers).status_code == 404
@@ -425,7 +431,7 @@ def test_logging_in_again_saves_the_password_the_site_now_accepts(client, store)
     headers = login(client)
     client.put("/api/v1/me/notifications", json=NOTIFICATIONS, headers=headers)
     user_id = user_of(store, headers).id
-    store.save_password(user_id, "bad")  # as if the password was changed on the site
+    password_changed_on_the_site(store, user_id)
     assert client.put("/api/v1/me/notifications", json=NOTIFICATIONS, headers=headers).status_code == 401
 
     new_headers = login(client)

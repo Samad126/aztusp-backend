@@ -157,17 +157,6 @@ class AccountsMixin:
                 "UPDATE users SET start_page = %s, stay_signed_in = %s WHERE id = %s", (start_page, stay_signed_in, user_id)
             )
 
-    def save_password(self, user_id: int, password: str) -> None:
-        """Replace the saved password after a site password change. Clears a wrong-password status, so the watcher signs
-        in again."""
-        encrypted = self.fernet.encrypt(password.encode())
-        with self._connect() as db:
-            db.execute("UPDATE users SET password_enc = %s WHERE id = %s", (encrypted, user_id))
-            db.execute(
-                "UPDATE notification_settings SET status = 'ok', last_checked_at = NULL, updated_at = now() WHERE user_id = %s",
-                (user_id,),
-            )
-
     def saved_password(self, user_id: int) -> str | None:
         """The password saved at login (or by the last change), or None if there is none."""
         with self._connect() as db:
