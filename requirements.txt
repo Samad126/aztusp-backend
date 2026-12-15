@@ -17,6 +17,6 @@ telethon>=1.40
 soupsieve>=4.0,<5
 python-multipart>=0.0.9
 # Error reporting (app/observability.py); off unless SENTRY_DSN is set.
-sentry-sdk>=3,<4
+sentry-sdk>=3.1.0,<4
 # Time zone names for the watcher (the slim image has no system tz database).
 tzdata
