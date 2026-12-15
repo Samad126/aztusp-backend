@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from requests import RequestException
+from requests import ConnectionError as RequestsConnectionError, RequestException, Timeout
 
 from ..schemas import Detail
 from ..scraping.client import LoginError
@@ -19,7 +19,10 @@ UNAUTHORIZED = {
 }
 log = logging.getLogger(__name__)
 
-SITE_DOWN = {502: {"model": Detail, "description": "The university site could not be reached or failed."}}
+SITE_DOWN = {
+    502: {"model": Detail, "description": "The university site could not be reached or failed."},
+    504: {"model": Detail, "description": "The university site did not answer in time."},
+}
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -38,7 +41,11 @@ def register_error_handlers(app: FastAPI) -> None:
     async def request_error(request: Request, exc: RequestException):
         # The client only sees "site request failed"; the log (file and Sentry) keeps which page and why.
         log.error("%s %s: university site request failed: %s", request.method, request.url.path, exc, exc_info=exc)
-        return JSONResponse({"detail": "Site request failed"}, status_code=502)
+        if isinstance(exc, Timeout):
+            return JSONResponse({"detail": "Site request timed out", "code": "portal_timeout"}, status_code=504)
+        if isinstance(exc, RequestsConnectionError):
+            return JSONResponse({"detail": "Site request failed", "code": "portal_unreachable"}, status_code=502)
+        return JSONResponse({"detail": "Site request failed", "code": "portal_error"}, status_code=502)
 
     @app.exception_handler(CourseNotFound)
     async def course_not_found(request: Request, exc: CourseNotFound):

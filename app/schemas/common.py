@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 class Detail(BaseModel):
     detail: str = Field(description="Human-readable error message.")
+    code: str | None = Field(None, description="Machine-readable reason for some errors, such as `portal_timeout`.")
 
 
 class OkResponse(BaseModel):

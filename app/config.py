@@ -41,7 +41,7 @@ class Settings:
             return value
 
         try:
-            timeout = float(os.getenv("REQUEST_TIMEOUT", "20"))
+            timeout = float(os.getenv("REQUEST_TIMEOUT", "45"))
         except ValueError:
             raise ConfigError("REQUEST_TIMEOUT must be a number of seconds") from None
         if timeout <= 0:

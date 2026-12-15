@@ -71,7 +71,31 @@ def test_a_site_request_error_does_not_reach_the_client(monkeypatch):
         app.dependency_overrides.clear()
 
     assert response.status_code == 502
-    assert response.json() == {"detail": "Site request failed"}
+    assert response.json() == {"detail": "Site request failed", "code": "portal_unreachable"}
+
+
+@pytest.mark.parametrize(
+    "error, status, code",
+    [
+        (requests.ReadTimeout("read timed out"), 504, "portal_timeout"),
+        (requests.ConnectTimeout("connect timed out"), 504, "portal_timeout"),
+        (requests.HTTPError("500 Server Error"), 502, "portal_error"),
+    ],
+)
+def test_site_request_errors_say_what_kind_of_failure_it_was(error, status, code):
+    from app.api import deps
+
+    def boom():
+        raise error
+
+    app.dependency_overrides[deps.current_scraper] = boom
+    try:
+        response = TestClient(app, raise_server_exceptions=False).get("/api/v1/me/profile")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == status
+    assert response.json()["code"] == code
 
 
 @pytest.fixture
@@ -90,7 +114,7 @@ def env(monkeypatch):
 
 
 def test_settings_accept_a_valid_environment(env):
-    assert Settings.from_env().timeout == 20.0
+    assert Settings.from_env().timeout == 45.0
 
 
 @pytest.mark.parametrize("name", ["LOGIN_URL", "DASHBOARD_URL"])
