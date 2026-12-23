@@ -55,7 +55,7 @@ LIST_PAGES = {
 
 def add_list_page(name: str, summary: str) -> None:
     def read_list_page(lec_open_idx: str = LEC_OPEN_IDX, scraper: SiteScraper = Depends(current_scraper)):
-        return courses.course_items(scraper, lec_open_idx, name)
+        return courses.task_items(scraper, lec_open_idx) if name == "tasks" else courses.course_items(scraper, lec_open_idx, name)
 
     router.add_api_route(
         f"/{{lec_open_idx}}/{name}",

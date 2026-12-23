@@ -265,3 +265,15 @@ def test_student_groups_come_from_the_course_name_suffix(monkeypatch):
     monkeypatch.setattr(courses, "list_courses", lambda scraper: courses_on_dashboard)
 
     assert courses.student_groups(None) == ["M1", "AZ-101"]
+
+
+def test_task_items_add_the_score_next_to_evaluation(monkeypatch):
+    items = [
+        {"number": "1", "evaluation": "Bəli", "subject": "Quiz 1", "id": "1"},
+        {"number": "2", "evaluation": "Bəli", "subject": "Kollokvium", "id": "2"},
+    ]
+    monkeypatch.setattr(courses, "course_items", lambda *a, **k: {"items": items})
+    monkeypatch.setattr(courses, "task_scores", lambda *a, **k: {"1": "10", "2": None})
+    page = courses.task_items(None, "7")
+    assert [i["score"] for i in page["items"]] == ["10", ""]
+    assert list(page["items"][0]) == ["number", "evaluation", "score", "subject", "id"]
