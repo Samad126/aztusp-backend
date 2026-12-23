@@ -114,10 +114,25 @@ def course_scores_from_tasks(scraper: SiteScraper, idx: str) -> dict:
     if not graded:
         return result
     fixed = sum(graded)
-    old, total = _number(mesgele["score"]), _number(result["total"])
     mesgele["score"] = _fmt(fixed)
-    if total is not None and old is not None:
-        result["total"] = _fmt(total - old + fixed)
+    # The portal scales `Məşğələ` to its own maximum (37 of 40 shows as 27.75 of 30) and rounds its total, so neither is the
+    # points the grades page adds up: the total is every component's score, with the seminars as the tasks give them.
+    others = [_number(c["score"]) for c in result["components"] if c is not mesgele]
+    if result["total"] is not None:
+        result["total"] = _fmt(fixed + sum(o for o in others if o is not None))
+    seminars = f"{mesgele['name']}({mesgele['max']})"
+    for row in result["table"]:
+        # Rebuilt in place of the old keys so the columns keep the portal's order.
+        rebuilt = {}
+        for label, value in row.items():
+            if courses.MESGELE.search(label):
+                rebuilt[seminars] = _fmt(fixed)
+            elif label.lower().startswith("toplam") and result["total"] is not None:
+                rebuilt[label] = result["total"]
+            else:
+                rebuilt[label] = value
+        row.clear()
+        row.update(rebuilt)
     return result
 
 

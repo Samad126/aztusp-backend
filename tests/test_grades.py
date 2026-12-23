@@ -26,3 +26,19 @@ def test_the_split_midterm_counts_the_parts_graded_so_far(monkeypatch, second, m
 def test_a_single_midterm_is_unchanged(monkeypatch):
     slots = _seminars(monkeypatch, [("Quiz 1", "8"), ("Midterm", "18"), ("Quiz 2", "7")])
     assert slots == {"quiz1": "8", "midterm": "18", "quiz2": "7"}
+
+
+def test_course_scores_use_task_points_and_exact_total(monkeypatch):
+    # The portal shows 37 of 40 as 27.75 of 30 and a rounded total of 38; the tasks give 10 + 18 + 9 = 37.
+    raw = {
+        "table": [{"sərbəst iş(10)": "10", "Məşğələ(30)": "27.75", "Toplam": "38"}],
+        "components": [{"name": "sərbəst iş", "max": "10", "score": "10"}, {"name": "Məşğələ", "max": "40", "score": "27.75"}],
+        "total": "38",
+    }
+    monkeypatch.setattr(grades.courses, "course_scores", lambda *a, **k: raw)
+    monkeypatch.setattr(grades.courses, "list_courses", lambda *a, **k: [])
+    monkeypatch.setattr(grades, "task_slot_scores", lambda *a, **k: {"quiz1": "10", "midterm": "27", "quiz2": None})
+    result = grades.course_scores_from_tasks(None, "1")
+    assert result["total"] == "47"
+    assert result["components"][1]["score"] == "37"
+    assert result["table"] == [{"sərbəst iş(10)": "10", "Məşğələ(40)": "37", "Toplam": "47"}]
