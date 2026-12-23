@@ -96,6 +96,31 @@ def task_slot_scores(scraper: SiteScraper, idx: str, listing: list[dict]) -> dic
     return slots
 
 
+def course_scores_from_tasks(scraper: SiteScraper, idx: str) -> dict:
+    """`courses.course_scores`, with the `Məşğələ` component (and the total) rebuilt from the graded tasks.
+
+    The portal's own `Məşğələ` figure misses a midterm split into two colloquiums, so the seminar tasks (the source the
+    grades page uses) win whenever they have a score."""
+    result = courses.course_scores(scraper, idx)
+    mesgele = next((c for c in result["components"] if courses.MESGELE.search(c["name"])), None)
+    if mesgele is None:
+        return result
+    try:
+        parts = [_number(v) for v in task_slot_scores(scraper, idx, courses.list_courses(scraper)).values()]
+    except UNREADABLE as exc:
+        log.warning("Course %s: tasks not read for scores (%s)", idx, type(exc).__name__)
+        return result
+    graded = [p for p in parts if p is not None]
+    if not graded:
+        return result
+    fixed = sum(graded)
+    old, total = _number(mesgele["score"]), _number(result["total"])
+    mesgele["score"] = _fmt(fixed)
+    if total is not None and old is not None:
+        result["total"] = _fmt(total - old + fixed)
+    return result
+
+
 def _course_row(scraper: SiteScraper, course: dict, listing: list[dict], finals: dict[str, str]) -> dict:
     idx = course["lec_open_idx"]
     name = re.sub(r"\s*\[[^\]]*\]\s*$", "", course["name"]).strip()

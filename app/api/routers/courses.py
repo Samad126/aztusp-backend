@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Path, Request, Uplo
 from fastapi.responses import StreamingResponse
 
 from ...schemas import Course, CourseAttendance, CourseItems, CourseScores, Detail, LecturePlan, MaterialDetail, TaskDetail
-from ...scraping import courses, materials, tasks
+from ...scraping import courses, grades, materials, tasks
 from ...scraping.client import SiteScraper
 from ..deps import current_scraper
 from ..errors import SITE_DOWN, UNAUTHORIZED
@@ -81,7 +81,7 @@ for _name, _summary in LIST_PAGES.items():
 )
 def course_scores(lec_open_idx: str = LEC_OPEN_IDX, scraper: SiteScraper = Depends(current_scraper)):
     """Current points per component (e.g. seminars, independent work) and the total."""
-    return courses.course_scores(scraper, lec_open_idx)
+    return grades.course_scores_from_tasks(scraper, lec_open_idx)
 
 
 @router.get(
