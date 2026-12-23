@@ -60,7 +60,8 @@ def client(store, monkeypatch):
         lambda scraper, idx: {"params": {"lec_open_idx": idx}, "course": "Math", "semester": None, "info": None, "blocks": [{"title": "T", "text": "x"}]},
     )
     base = {"params": {"lec_open_idx": "7"}, "course": "Math ( M1 )"}
-    monkeypatch.setattr(courses, "course_items", lambda scraper, idx, name: {**base, "items": [{"subject": name}]})
+    monkeypatch.setattr(courses, "course_items", lambda scraper, idx, name, listing=None: {**base, "items": [{"subject": name}]})
+    monkeypatch.setattr(courses, "task_scores", lambda scraper, idx, ids: {})
     monkeypatch.setattr(
         courses, "course_scores", lambda scraper, idx: {**base, "table": [{"Quiz(10)": "0"}], "components": [{"name": "Quiz", "max": "10", "score": "0"}], "total": "0", "notes": []}
     )
@@ -125,7 +126,8 @@ def test_courses(client):
 def test_course_list_tabs(client, name):
     response = client.get(f"/api/v1/courses/7/{name}", headers=login(client))
     assert response.status_code == 200
-    assert response.json()["items"] == [{"subject": name}]
+    # The tasks tab adds each row's score, empty until graded.
+    assert response.json()["items"] == [{"subject": name, **({"score": ""} if name == "tasks" else {})}]
 
 
 def test_course_scores_and_attendance(client):
