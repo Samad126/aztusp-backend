@@ -52,7 +52,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pip-audit
-      - run: pip-audit -r requirements.txt
+      # Pillow (only pulled in by pdfplumber to read the timetable PDFs) has no fixed release for GHSA-rr9w-vmjp-9cg9: an
+      # ImageMath divide on a crafted TIFF. The app never calls ImageMath or opens TIFFs. Drop the ignore once Pillow ships a fix.
+      - run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940 --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   deploy:
     needs: test
