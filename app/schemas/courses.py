@@ -24,7 +24,7 @@ class CourseItems(BaseModel):
     params: dict[str, str] = Field(description="Ids that identify the course on the site.")
     course: str | None = Field(description="Course heading as shown on the site.")
     items: list[dict[str, str]] = Field(
-        description="Rows of the list. Empty if nothing was posted. `id` (when present) identifies the entry on the site; `link` is its first link."
+        description="Rows of the list. Empty if nothing was posted. `id` (when present) identifies the entry on the site; `link` is its first link. A `tasks` row also has `score`, the student's points (empty until graded)."
     )
 
 

@@ -3,6 +3,7 @@ import logging
 import re
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
+import requests
 from bs4 import BeautifulSoup, Tag
 
 from .client import PJAX_HEADERS, SiteScraper
@@ -163,6 +164,30 @@ def course_items(scraper: SiteScraper, lec_open_idx: str, name: str, listing: li
     tables = _visible_tables(content)
     table = next((t for t in tables if t.find("thead")), None) or next((t for t in tables if t.get("id") == "op_list"), None)
     return {"params": params, "url": url, "course": course, "items": _table_records(table, url) if table else []}
+
+
+def task_items(scraper: SiteScraper, lec_open_idx: str, listing: list[dict] | None = None) -> dict:
+    """The tasks tab with each row's own `score`, as the page shows it after `Bəli`: `Bəli (10)`, or `Bəli (hələ)` until graded."""
+    page = course_items(scraper, lec_open_idx, "tasks", listing=listing)
+    ids = [item["id"] for item in page["items"] if item.get("id")]
+    try:
+        points = task_scores(scraper, lec_open_idx, ids)
+    except requests.RequestException as exc:
+        # The list is still worth showing without its scores.
+        log.warning("Course %s: task scores not read (%s)", lec_open_idx, type(exc).__name__)
+        points = {}
+    for item in page["items"]:
+        # Empty until graded (the page's `hələ`); the column sits next to `Qiymətləndirmə`.
+        score = points.get(item.get("id", ""))
+        rebuilt = {}
+        for key, value in item.items():
+            rebuilt[key] = value
+            if key == "evaluation":
+                rebuilt["score"] = "" if score is None else str(score)
+        rebuilt.setdefault("score", "" if score is None else str(score))
+        item.clear()
+        item.update(rebuilt)
+    return page
 
 
 def course_scores(scraper: SiteScraper, lec_open_idx: str, listing: list[dict] | None = None) -> dict:
