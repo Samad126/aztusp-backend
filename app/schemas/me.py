@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from .common import Attachment, PageEnvelope, Section
+from .common import Assessment, Attachment, PageEnvelope, Section
 
 
 # These keep the scrape envelope (name, url, tables, pairs, totals, sections, fields) but type what
@@ -109,17 +109,19 @@ class CourseGrades(BaseModel):
     lec_open_idx: str = Field(description="Course id; use it with `/courses/{lec_open_idx}/...`.")
     code: str = Field("", description="Course code, e.g. `IT437`.")
     course: str = Field(description="Course name.")
-    quiz1: str | None = Field(None, description="Points for Quiz 1; `null` until graded.")
-    midterm: str | None = Field(None, description="Points for the midterm.")
-    quiz2: str | None = Field(None, description="Points for Quiz 2.")
+    assessments: list[Assessment] = Field([], description="Every graded seminar task the teacher posted, however many, in the portal's order.")
+    seminar: str | None = Field(None, description="Sum of the graded `assessments`, at most 40; `null` until one is graded.")
+    quiz1: str | None = Field(None, deprecated=True, description="Use `assessments`: this fits them into a fixed plan and leaves out any beyond it.")
+    midterm: str | None = Field(None, deprecated=True, description="Use `assessments`.")
+    quiz2: str | None = Field(None, deprecated=True, description="Use `assessments`.")
     individual_work: str | None = Field(None, description="Points for individual work (`Sərbəst iş`).")
     final: str | None = Field(None, description="Final exam points, from the scores page.")
-    average: str | None = Field(None, description="Sum of the points above that are graded so far.")
+    average: str | None = Field(None, description="Sum of `seminar`, `individual_work` and `final`, as far as they are graded.")
     max: dict[str, str | None] = Field({}, description="Maximum points per column where the site shows it.")
 
 
 class GradesPage(BaseModel):
-    courses: list[CourseGrades] = Field(description="Current semester courses, in dashboard order, in the grading order Quiz 1, Midterm, Quiz 2, Individual Work, Final.")
+    courses: list[CourseGrades] = Field(description="Current semester courses, in dashboard order.")
 
 
 class ScheduleSections(BaseModel):

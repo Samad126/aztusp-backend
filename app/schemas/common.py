@@ -46,3 +46,9 @@ class Attachment(BaseModel):
     url: str = Field(description="Link on the university site. It needs the site session, so use `download` instead.")
     file_no: str = Field("", description="File number within the notice or material (`wr_fno`).")
     download: str = Field("", description="API path that downloads the file, e.g. `/api/v1/me/notices/34/files/1`. Send the same `Authorization` header.")
+
+
+class Assessment(BaseModel):
+    id: str = Field(description="Task id: the `id` of the row in the course's `tasks` list.")
+    name: str = Field(description="The teacher's own title (`Movzu`), e.g. `Quiz 1`, `Kollokvium` or `Qiymətləndirmə 3`.")
+    score: str | None = Field(description="Points earned; `null` until graded.")

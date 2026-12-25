@@ -62,7 +62,7 @@ def add_page(resource: str, target_name: str, summary: str, model: type) -> None
     responses={**UNAUTHORIZED, 429: {"model": Detail, "description": "Too many requests; see `Retry-After`."}, **SITE_DOWN},
 )
 def read_grades(scraper: SiteScraper = Depends(current_scraper), _: None = Depends(limit_heavy)):
-    """Quiz 1, midterm, quiz 2, individual work and final for each current course, put together from the course pages
+    """Every assessment the teacher posted, individual work and final for each current course, put together from the course pages
     and the scores page. Slow: it reads every course, so cache the result."""
     return grades.current_grades(scraper)
 

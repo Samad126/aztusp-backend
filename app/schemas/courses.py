@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .common import Attachment
+from .common import Assessment, Attachment
 
 
 class Course(BaseModel):
@@ -31,9 +31,9 @@ class CourseItems(BaseModel):
 class ScoreComponent(BaseModel):
     name: str = Field(description="Column title without the maximum, e.g. `Məşğələ`.")
     max: str | None = Field(
-        description="Maximum points, taken from the column title, e.g. `Məşğələ(40)`. `Məşğələ` adds up the quizzes and the midterm "
-        "(2 quizzes of 10 and a midterm of 20); the teacher lists each one in the tasks tab. Before the exam a course gives at most 50 points: "
-        "quiz 1 (10), midterm (20), quiz 2 (10) and individual work (10)."
+        description="Maximum points, taken from the column title, e.g. `Məşğələ(40)`. `Məşğələ` adds up the course's "
+        "`assessments` (usually 2 quizzes of 10 and a midterm of 20, but the teacher decides). Before the exam a course gives at most 50 points: "
+        "40 for the assessments and 10 for individual work."
     )
     score: str | None = Field(description="Points earned; `null` if not graded yet.")
 
@@ -45,6 +45,7 @@ class CourseScores(BaseModel):
     course: str | None = Field(description="Course heading as shown on the site.")
     table: list[dict[str, str]] = Field(description="The score table as shown: column title -> value, empty cells kept as `\"\"`.")
     components: list[ScoreComponent] = Field(description="The same data split into name, maximum and score per column, without the total.")
+    assessments: list[Assessment] = Field([], description="Every graded seminar task the teacher posted, in the portal's order; `Məşğələ` is their sum.")
     total: str | None = Field(
         description="Total (`Toplam`) as shown on the site. It leaves out the final exam. Take the final score from the scores page."
     )

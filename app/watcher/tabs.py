@@ -18,7 +18,7 @@ from .notify import Message, esc, hl
 
 log = logging.getLogger(__name__)
 
-SUM_OF_EXAMS = re.compile(r"məşğələ|meshghele|mesgele", re.I)
+SUM_OF_ASSESSMENTS = re.compile(r"məşğələ|meshghele|mesgele", re.I)
 
 UNREADABLE = (requests.RequestException, courses.CourseNotFound)
 
@@ -54,7 +54,7 @@ def _by_course(changes: list) -> dict[str, list]:
 # Course scores
 
 def take_score_snapshot(scraper: SiteScraper, previous: list[dict]) -> list[dict]:
-    """The score of each component, of quiz 1, midterm and quiz 2, and the total, for each course."""
+    """The score of each component, of each assessment the teacher posted, and the total, for each course."""
     before = {entry["lec_open_idx"]: entry for entry in previous}
 
     def read(scraper: SiteScraper, course: dict, listing: list[dict]) -> dict | None:
@@ -77,14 +77,14 @@ def _read_scores(scraper: SiteScraper, course: dict, listing: list[dict], before
         "total": page["total"],
         "site_url": page["url"],
     }
-    # The score table only adds quiz 1, midterm and quiz 2 into one `Məşğələ` column; the tasks tab says which was graded.
+    # The score table only adds the assessments into one `Məşğələ` column; the tasks tab says which was graded.
     try:
-        entry["exams"] = grades.task_slot_scores(scraper, idx, listing)
+        entry["assessments"] = grades.course_assessments(scraper, idx, listing)
     except UNREADABLE as exc:
-        log.warning("Course %s: exam scores not read (%s)", idx, type(exc).__name__)
+        log.warning("Course %s: assessments not read (%s)", idx, type(exc).__name__)
         # Keep what was known, so a failing tab is not reported as the scores going away and coming back.
-        if before is not None and "exams" in before:
-            entry["exams"] = before["exams"]
+        if before is not None and "assessments" in before:
+            entry["assessments"] = before["assessments"]
     return entry
 
 
@@ -99,10 +99,10 @@ class ScoreChange:
 
 
 def find_score_changes(previous: list[dict], current: list[dict]) -> list[ScoreChange]:
-    """Scores that are shown now and differ from the last check: quiz 1, midterm, quiz 2, individual work and the total.
+    """Scores that are shown now and differ from the last check: each assessment, individual work and the total.
 
-    A score that disappears is not reported. A course seen for the first time is skipped, and so are the exams of a
-    course whose last snapshot did not have them yet. The `Məşğələ` sum is only reported when no exam score is known.
+    A score that disappears is not reported. A course seen for the first time is skipped, and so are the assessments of
+    a course whose last snapshot did not have them yet. The `Məşğələ` sum is only reported when no assessment score is known.
     """
     before = {entry["lec_open_idx"]: entry for entry in previous}
     changes = []
@@ -112,24 +112,25 @@ def find_score_changes(previous: list[dict], current: list[dict]) -> list[ScoreC
             continue
         link = CourseLink(entry["lec_open_idx"], entry.get("site_url"))
         course = entry["course"]
-        exams = entry.get("exams")
-        named_exams = bool(exams) and any(score is not None for score in exams.values())
-        for slot in grades.EXAM_SLOTS:
-            if exams is None or "exams" not in known:
-                break
-            old, new = known["exams"].get(slot), exams.get(slot)
-            if new is not None and new != old:
-                changes.append(ScoreChange(course, grades.SLOT_NAMES[slot], grades.MAX_POINTS[slot], old, new, link))
+        assessments = entry.get("assessments") or []
+        named = any(item["score"] is not None for item in assessments)
+        if "assessments" in known:
+            # Matched by task id, so a renamed task is not news and two tasks with the same title stay apart.
+            seen = {item["id"]: item["score"] for item in known["assessments"]}
+            for item in assessments:
+                old, new = seen.get(item["id"]), item["score"]
+                if new is not None and new != old:
+                    changes.append(ScoreChange(course, item["name"], grades.assessment_max(item["name"], new), old, new, link))
         old_scores = {component["name"]: component["score"] for component in known["components"]}
         for component in entry["components"]:
             name = component["name"]
-            if named_exams and SUM_OF_EXAMS.search(name):
+            if named and SUM_OF_ASSESSMENTS.search(name):
                 continue
             old, new = old_scores.get(name), component["score"]
             if new is None or new == old:
                 continue
             if grades.INDIVIDUAL_WORK.search(name):
-                name, maximum = grades.SLOT_NAMES["individual_work"], component["max"] or grades.MAX_POINTS["individual_work"]
+                name, maximum = "Individual work", component["max"] or grades.MAX_POINTS["individual_work"]
             else:
                 maximum = component["max"]
             changes.append(ScoreChange(course, name, maximum, old, new, link))

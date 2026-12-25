@@ -1,12 +1,13 @@
 """Request and response models for the HTTP API, grouped by area. Everything is importable from here."""
 
-from .common import Attachment, Detail, OkResponse, PageEnvelope, ScrapeResult, Section
+from .common import Assessment, Attachment, Detail, OkResponse, PageEnvelope, ScrapeResult, Section
 from .auth import Credentials, Preferences, TokenResponse
 from .notifications import NotificationSettings, NotificationsIn, NotificationsOut, TelegramLink, TelegramStatus
 from .me import CourseGrades, CourseResult, GradesPage, NoticeDetail, NoticeRow, NoticesPage, NoticesTables, ProfilePage, ProfilePairs, SchedulePage, ScheduleSections, ScoresPage, ScoresSections, ScoresStudentRow, ScoresTables, ScoresTotals, SemesterCourses, SemesterSummary, StudentInfo
 from .courses import AttendanceMark, AttendanceOverview, CourseAttendanceEntry, AttendanceSession, AttendanceStudent, Course, CourseAttendance, CourseItems, CourseScores, LecturePlan, MaterialDetail, PlanBlock, ScoreComponent, TaskDetail
 
 __all__ = [
+    "Assessment",
     "Attachment",
     "AttendanceMark",
     "AttendanceSession",

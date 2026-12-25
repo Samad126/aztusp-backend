@@ -42,7 +42,7 @@ COURSE_WATCHES = (
         wanted=lambda change, notifications: notifications.absent if change.new == ABSENT else notifications.present,
     ),
     # No watch on the tasks tab itself: a teacher adding or editing a seminar is not a result. The scores watch only reads it
-    # for the points of quiz 1, midterm and quiz 2, so it can say which one was graded.
+    # for the points of each assessment, so it can say which one was graded.
     CourseWatch("scores", "course_scores", take_score_snapshot, find_score_changes, format_score_message),
 )
 

@@ -801,7 +801,7 @@ def test_score_snapshot_keeps_each_component_and_the_total(course_tabs):
             "components": [component("sərbəst iş", "10", "5")],
             "total": "5",
             "site_url": tab_url("lecture_score", "7"),
-            "exams": {"quiz1": None, "midterm": None, "quiz2": None},
+            "assessments": [],
         },
         {
             "lec_open_idx": "8",
@@ -809,7 +809,7 @@ def test_score_snapshot_keeps_each_component_and_the_total(course_tabs):
             "components": [],
             "total": None,
             "site_url": tab_url("lecture_score", "8"),
-            "exams": {"quiz1": None, "midterm": None, "quiz2": None},
+            "assessments": [],
         },
     ]
 
@@ -827,7 +827,7 @@ def test_changed_scores_are_reported_by_name_with_the_total_out_of_50():
 
     changes = find_score_changes(previous, current)
 
-    # No exam data in the old snapshot, so the Məşğələ sum stands in for the exams.
+    # No assessments in the snapshot, so the Məşğələ sum stands in for them.
     assert [(c.name, c.maximum, c.old, c.new) for c in changes] == [
         ("Individual work", "10", "5", "7"),
         ("Məşğələ", "40", None, "12"),
@@ -835,7 +835,7 @@ def test_changed_scores_are_reported_by_name_with_the_total_out_of_50():
     ]
 
 
-def test_a_graded_midterm_is_named_and_the_sum_of_exams_is_left_out():
+def test_a_graded_midterm_is_named_and_the_sum_of_assessments_is_left_out():
     def entry(midterm, total, mesgele):
         return [
             {
@@ -843,7 +843,7 @@ def test_a_graded_midterm_is_named_and_the_sum_of_exams_is_left_out():
                 "course": "Math",
                 "components": [component("Məşğələ", "40", mesgele)],
                 "total": total,
-                "exams": {"quiz1": "10", "midterm": midterm, "quiz2": None},
+                "assessments": [{"id": "1", "name": "Quiz 1", "score": "10"}, {"id": "2", "name": "Midterm", "score": midterm}],
             }
         ]
 
@@ -853,11 +853,22 @@ def test_a_graded_midterm_is_named_and_the_sum_of_exams_is_left_out():
     assert format_score_message(changes).text == "Course scores updated\nMath\nMidterm: 17/20\nTotal: 27/50"
 
 
-def test_exams_missing_from_the_old_snapshot_are_a_baseline_not_news():
+def test_assessments_missing_from_the_old_snapshot_are_a_baseline_not_news():
     old = [{"lec_open_idx": "7", "course": "Math", "components": [], "total": None}]
-    new = [{"lec_open_idx": "7", "course": "Math", "components": [], "total": None, "exams": {"quiz1": "9", "midterm": None, "quiz2": None}}]
+    new = [{"lec_open_idx": "7", "course": "Math", "components": [], "total": None, "assessments": [{"id": "1", "name": "Quiz 1", "score": "9"}]}]
 
     assert find_score_changes(old, new) == []
+
+
+def test_an_extra_assessment_is_reported_by_the_teachers_title():
+    def entry(*assessments):
+        items = [{"id": id, "name": name, "score": score} for id, name, score in assessments]
+        return [{"lec_open_idx": "7", "course": "Math", "components": [], "total": None, "assessments": items}]
+
+    old = entry(("1", "Qiymətləndirmə", "9"), ("2", "Qiymətləndirmə", None))
+    new = entry(("1", "Qiymətləndirmə 1", "9"), ("2", "Qiymətləndirmə", "8"), ("3", "Qiymətləndirmə 3", "10"))
+
+    assert format_score_message(find_score_changes(old, new)).text == "Course scores updated\nMath\nQiymətləndirmə: 8\nQiymətləndirmə 3: 10"
 
 
 def test_a_score_that_was_empty_and_now_shows_zero_is_reported():
