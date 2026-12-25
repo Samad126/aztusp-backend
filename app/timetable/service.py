@@ -2,7 +2,7 @@
 
 The answer is a `SchedulePage`. The timetable is one block per group in `sections`, with both weeks in it and one row
 per session; the app lays it out as a list or a grid. `url` is the channel post the timetable came from. When no
-timetable is found, the list is empty and `url` is empty.
+timetable is found, the list is empty and `url` is empty. When the channel cannot be read, TimetableSourceError is raised instead.
 """
 
 import logging
@@ -25,10 +25,9 @@ def read_timetable(scraper: SiteScraper, source: TimetableSource | None) -> dict
 
     try:
         found = channel.search(source, groups)
-    except Exception:
-        # The channel is the only source, so a failed search is logged and answered as an empty timetable.
-        log.exception("Could not search the timetable channel for groups %s", groups)
-        return _empty()
+    except Exception as exc:
+        # Not an empty timetable: the web app would save that over the good copy it keeps for exactly this case.
+        raise channel.TimetableSourceError("The timetable channel could not be read, try again shortly") from exc
     if not found:
         log.warning("None of the groups %s is in the newest %s timetable PDFs", groups, source.search_limit)
         return _empty()

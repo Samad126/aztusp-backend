@@ -194,7 +194,8 @@ def submit_task(
 ):
     """Uploads the file(s) to the university site, as the `Əlavə et` button does. This sends real work to the teacher.
 
-    Returns the task as it reads afterwards (`submissions` shows the new count).
+    Returns the task as it reads afterwards (`submission_files` lists the files). When the site does not list every file
+    afterwards, the answer is a `502` with the code `submission_unconfirmed`: read the task again before retrying.
     """
     files = []
     for upload in (file1, file2):
@@ -221,6 +222,7 @@ router.add_api_route(
         413: {"model": Detail, "description": "A file is over 20 MB."},
         422: {"description": "Not one or two files."},
         **SITE_DOWN,
+        502: {"model": Detail, "description": "The university site failed, or did not confirm the upload (`code`: `submission_unconfirmed`)."},
     },
     route_class_override=SignedInFirstRoute,
 )

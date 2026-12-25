@@ -318,6 +318,10 @@ class SiteScraper:
             )
             share_cookies_across_subdomains(self.session.cookies, self.settings.base_domain)
 
+            if response.status_code >= 500:
+                # An error page holds none of the data, so reading it would pass for an empty list or a missing record.
+                response.close()
+                raise requests.HTTPError(f"{response.status_code} from {urlparse(url).path}", response=response)
             if response.status_code not in REDIRECT_STATUSES or "Location" not in response.headers:
                 return response
 
