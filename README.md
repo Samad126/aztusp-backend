@@ -47,7 +47,7 @@ raw OpenAPI document is at `/openapi.json`.
 | `GET` | `/api/v1/me/profile` | ✔ | Student profile |
 | `GET` | `/api/v1/me/scores` | ✔ | Scores and semester results |
 | `GET` | `/api/v1/me/attendance` | ✔ | The attendance journal of every current course in one call (each entry is `course` plus `attendance`, or `error` when that course's page could not be read). The dashboard is fetched once, so it costs two portal requests per course, not three. Slow: cache it |
-| `GET` | `/api/v1/me/grades` | ✔ | Current semester grades per course (quiz 1, midterm, quiz 2, individual work, final). Slow, since it reads every course; cache it |
+| `GET` | `/api/v1/me/grades` | ✔ | Current semester grades per course (every assessment the teacher posted, their sum, individual work, final). Slow, since it reads every course; cache it |
 | `GET` | `/api/v1/me/schedule` | ✔ | Lecture timetable, read from the schedule channel's PDFs: one row per session in `sections`. Empty when none is found. See [Timetable](#timetable) |
 | `GET` | `/api/v1/me/notices` | ✔ | Notices |
 | `GET` | `/api/v1/me/notices/{notice_id}` | ✔ | One notice: subject, author, date, views, attachments and text |
@@ -79,7 +79,7 @@ raw OpenAPI document is at `/openapi.json`.
 | `DELETE` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}/submission/files/{file_no}` | ✔ | Delete a file you handed in (the other one is kept) |
 | `POST` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}/submission` | ✔ | Hand in work (`İşin verilmə`): multipart `file1`, optional `file2`, up to 20 MB each. New files take the free slot, so a file already handed in is kept; `409` when both slots are used or the deadline has passed. Sends real work to the teacher |
 
-The list tabs (`notices`, `board`, `materials`, `tasks`) return `items`: rows keyed in English (`subject`, `author`, `date`, `views`, ...), plus `id` when the row opens a detail view and `link` for its first link. An empty `items` means nothing was posted. `scores` holds only the points before the final exam (the final score comes from `GET /api/v1/me/scores`). Its `Məşğələ(40)` column is two quizzes (10 each) and a midterm (20), which the teacher posts one by one in the `tasks` tab. The portal's `Davamiyyət` column is left out because attendance gives no points. It returns the table as shown (`table`, every other cell kept), the same split into `components` (name, max, score) and the `total`. `attendance` returns `info`, the mark `legend`, `header` values, the class `sessions` (dates) and every `students` row with one mark per class.
+The list tabs (`notices`, `board`, `materials`, `tasks`) return `items`: rows keyed in English (`subject`, `author`, `date`, `views`, ...), plus `id` when the row opens a detail view and `link` for its first link. An empty `items` means nothing was posted. `scores` holds only the points before the final exam (the final score comes from `GET /api/v1/me/scores`). Its `Məşğələ(40)` column adds up the graded seminar tasks of the `tasks` tab: usually two quizzes (10 each) and a midterm (20), but teachers add and split them freely, so `assessments` lists each one by its own title. The portal's `Davamiyyət` column is left out because attendance gives no points. It returns the table as shown (`table`, every other cell kept), the same split into `components` (name, max, score) and the `total`. `attendance` returns `info`, the mark `legend`, `header` values, the class `sessions` (dates) and every `students` row with one mark per class.
 
 `GET /api/v1/courses/materials/{material_id}` takes the `id` of a materials row and returns the material as the site shows it when the row is opened: `subject`, `author` (when the site shows one), `date`, `views`, `attachments` and `body`. Each attachment has a `download` path for its file, sent with the same `Authorization` header. `body` is the plain text, with line breaks kept; bold and list formatting are dropped. Opening a material counts as a view on the university site, as it does there. An unknown id is `404`.
 
@@ -300,8 +300,8 @@ blank or not entered before. A mark that stays the same is not sent, and neither
 **Seminars and individual work are not announced.** A teacher adding or editing a seminar or individual work on the
 Qiymətləndirmə tab is not a result, so the watcher doesn't announce it. The `assessments` setting is still accepted, but has no effect.
 
-**Course scores** name the exam that was graded, out of its maximum, and the total out of 50 (quiz 1 = 10, midterm = 20, quiz 2 = 10,
-individual work = 10; attendance gives no points). The score watch reads the tasks tab only for those points:
+**Course scores** name the assessment that was graded by the teacher's own title, and the total out of 50 (assessments = 40,
+individual work = 10; attendance gives no points). An assessment's maximum is added only when it is certain, since the portal gives none. The score watch reads the tasks tab only for those points:
 
 ```
 Course scores updated
