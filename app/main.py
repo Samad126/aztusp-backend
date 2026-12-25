@@ -69,7 +69,7 @@ app = FastAPI(
     title="AZTUSP Backend",
     summary="Per-user scraping API for the university student portal.",
     description=DESCRIPTION,
-    version="9.6.0",
+    version="9.6.1",
     license_info={"name": "MIT", "identifier": "MIT"},
     openapi_tags=TAGS,
 )

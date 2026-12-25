@@ -63,7 +63,7 @@ def client(store, monkeypatch):
     monkeypatch.setattr(courses, "course_items", lambda scraper, idx, name, listing=None: {**base, "items": [{"subject": name}]})
     monkeypatch.setattr(courses, "task_scores", lambda scraper, idx, ids: {})
     monkeypatch.setattr(
-        courses, "course_scores", lambda scraper, idx: {**base, "table": [{"Quiz(10)": "0"}], "components": [{"name": "Quiz", "max": "10", "score": "0"}], "total": "0", "notes": []}
+        courses, "course_scores", lambda scraper, idx, listing=None: {**base, "table": [{"Quiz(10)": "0"}], "components": [{"name": "Quiz", "max": "10", "score": "0"}], "total": "0", "notes": []}
     )
     monkeypatch.setattr(
         courses,
