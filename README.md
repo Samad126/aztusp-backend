@@ -102,9 +102,9 @@ Errors are returned as `{"detail": "..."}`:
 | `415` | The uploaded file is not a JPEG, PNG or WebP image (`PUT /me/photo`) |
 | `422` | Invalid notification settings, no email and no Telegram connected, no saved password (log in again) |
 | `429` | Too many requests. Five wrong passwords for one account, or thirty from one address, lock sign-in for 15 minutes; `GET /me/grades`, `GET /me/attendance` and `GET /me/schedule` allow 12 calls a minute per student. `Retry-After` says how many seconds to wait |
-| `502` | The university site could not be reached or failed (`code`: `portal_unreachable` or `portal_error`) |
+| `502` | The university site could not be reached or failed (`code`: `portal_unreachable` or `portal_error`), or did not confirm handed-in work (`submission_unconfirmed`): read the task again before retrying |
 | `504` | The university site did not answer in time (`code`: `portal_timeout`) |
-| `503` | Telegram is not set up on the server (`TELEGRAM_BOT_USERNAME` is missing) |
+| `503` | Telegram is not set up on the server (`TELEGRAM_BOT_USERNAME` is missing), or the timetable channel could not be read (`code`: `timetable_unavailable`) |
 
 For invalid input (`422`), `detail` is a list with one entry per field instead of a string. Each entry has `loc` (the field, for example `["body", "password"]`), `msg` and `type`. The submitted values are not repeated, so a password is never sent back.
 
@@ -173,7 +173,7 @@ side. When no timetable is found, `sections` is empty and `url` is empty.
 
 A bot cannot list a channel's older posts, so the timetable signs in as a user account. Keep the session string as secret as
 a password, and use it only on the server: Telegram can revoke a session that is used from two networks at once. If the
-session stops working, the endpoint answers with an empty timetable and logs the error.
+session stops working, the endpoint answers `503` and logs the error.
 
 ## Running
 

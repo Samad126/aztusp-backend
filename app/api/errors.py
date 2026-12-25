@@ -12,7 +12,8 @@ from ..scraping.client import LoginError
 from ..scraping.courses import CourseNotFound
 from ..scraping.materials import MaterialNotFound
 from ..scraping.notices import FileNotFound, NoticeNotFound
-from ..scraping.tasks import TaskClosed, TaskNotFound
+from ..scraping.tasks import SubmissionUnconfirmed, TaskClosed, TaskNotFound
+from ..timetable.channel import TimetableSourceError
 
 UNAUTHORIZED = {
     401: {"model": Detail, "description": "Missing, invalid or expired access token (`WWW-Authenticate: Bearer error=\"invalid_token\"`: call `POST /auth/refresh`), or the site session expired (log in again)."}
@@ -66,6 +67,16 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(TaskClosed)
     async def task_closed(request: Request, exc: TaskClosed):
         return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    @app.exception_handler(SubmissionUnconfirmed)
+    async def submission_unconfirmed(request: Request, exc: SubmissionUnconfirmed):
+        log.error("%s %s: upload not confirmed: %s", request.method, request.url.path, exc.__cause__ or "files not listed", exc_info=exc)
+        return JSONResponse({"detail": str(exc), "code": "submission_unconfirmed"}, status_code=502)
+
+    @app.exception_handler(TimetableSourceError)
+    async def timetable_unavailable(request: Request, exc: TimetableSourceError):
+        log.error("%s %s: timetable channel not read: %s", request.method, request.url.path, exc.__cause__, exc_info=exc)
+        return JSONResponse({"detail": str(exc), "code": "timetable_unavailable"}, status_code=503)
 
     @app.exception_handler(FileNotFound)
     async def file_not_found(request: Request, exc: FileNotFound):

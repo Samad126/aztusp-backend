@@ -3,9 +3,10 @@
 import re
 from urllib.parse import urljoin
 
+import requests
 from bs4 import BeautifulSoup
 
-from .client import SiteScraper
+from .client import LoginError, SiteScraper
 from .courses import course_params
 from .materials import delta_ops
 from .notices import FileNotFound, attachments_in, cell_text, labelled_values, open_attachment
@@ -20,6 +21,7 @@ UPLOAD_FIELDS = ("o_file1", "o_file2")
 
 # The site keeps the upload form on a closed task and only refuses it in the browser, with this alert.
 DEADLINE_PASSED = "Müddət başa çatdığından"
+UNCONFIRMED = "The university site did not confirm the upload. Open the task again and check your files"
 FILE_LINK = re.compile(r"wr_fno=(\d+)")
 
 LABELS = {
@@ -124,10 +126,14 @@ def submit_task(scraper: SiteScraper, lec_open_idx: str, task_id: str, files: li
     The form is sent with its own hidden fields, as the browser does. New files take the free slots, so a file already
     handed in is kept; when there are not enough free slots, one has to be deleted first. The task is read first, so a
     closed or unknown task is refused before anything is sent. Returns the task as it reads afterwards.
+
+    The site answers a refused upload with an ordinary page, so the files only count as handed in once the task lists
+    them: otherwise SubmissionUnconfirmed is raised, since a student who believes it worked can miss the deadline.
     """
     if not 1 <= len(files) <= len(UPLOAD_FIELDS):
         raise ValueError(f"Send one or two files, not {len(files)}")
-    soup, _ = _task_page(scraper, lec_open_idx, task_id)
+    params = course_params(scraper, lec_open_idx)
+    soup, _ = _task_page(scraper, lec_open_idx, task_id, params)
     if _upload_form(soup) is None or DEADLINE_PASSED in str(soup):
         raise TaskClosed(f"Task {task_id} does not take work")
 
@@ -135,11 +141,17 @@ def submit_task(scraper: SiteScraper, lec_open_idx: str, task_id: str, files: li
     free = [field for number, field in enumerate(UPLOAD_FIELDS, 1) if str(number) not in handed_in]
     if len(files) > len(free):
         raise SubmissionFull("Both file slots are used: delete a file first")
-    params = course_params(scraper, lec_open_idx)
     form = {"idx": "", "t_idx": task_id, "mode": "add", "sem_code": params["sem_code"], "lec_open_idx": lec_open_idx, **hidden}
-    response = scraper.post_form(urljoin(scraper.settings.dashboard_url, SUBMIT_PAGE), form, files=dict(zip(free, files)))
-    response.raise_for_status()
-    return task_detail(scraper, lec_open_idx, task_id)
+    try:
+        response = scraper.post_form(urljoin(scraper.settings.dashboard_url, SUBMIT_PAGE), form, files=dict(zip(free, files)))
+        response.raise_for_status()
+        task = task_detail(scraper, lec_open_idx, task_id, params)
+    except (requests.RequestException, LoginError, TaskNotFound) as exc:
+        # The files may have arrived before this failed, so it is not reported as a plain failure either.
+        raise SubmissionUnconfirmed(UNCONFIRMED) from exc
+    if len(task["submission_files"]) < len(handed_in) + len(files):
+        raise SubmissionUnconfirmed(UNCONFIRMED)
+    return task
 
 
 def open_submission_file(scraper: SiteScraper, lec_open_idx: str, task_id: str, file_no: str):
@@ -166,6 +178,10 @@ def delete_submission_file(scraper: SiteScraper, lec_open_idx: str, task_id: str
 
 class TaskClosed(RuntimeError):
     pass
+
+
+class SubmissionUnconfirmed(RuntimeError):
+    """The upload was sent, but the site does not list every file afterwards (or could not be asked)."""
 
 
 class SubmissionFull(TaskClosed):

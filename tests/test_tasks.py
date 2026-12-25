@@ -1,7 +1,9 @@
 import pytest
+import requests
 from bs4 import BeautifulSoup
 
 from app.scraping import tasks
+from app.scraping.client import LoginError
 
 # The modal the site builds for a task: label cells, the text in a script (a Quill delta), the files, and the upload form.
 DETAIL = r"""<script>
@@ -24,8 +26,9 @@ class FakeScraper:
     class settings:
         dashboard_url = "https://d.example.com/app/"
 
-    def __init__(self, html=DETAIL):
+    def __init__(self, html=DETAIL, after=None):
         self.html = html
+        self.after = after  # the task's page once a form was sent, when it differs
         self.posts = []
         self.uploads = []
 
@@ -38,6 +41,7 @@ class FakeScraper:
 
     def post_form(self, url, data, files=None):
         self.uploads.append((url, data, files))
+        self.html = self.after or self.html
 
         class Response:
             def raise_for_status(self):
@@ -80,7 +84,7 @@ def test_unknown_task_is_not_found():
 
 
 def test_submit_sends_the_modals_form_with_the_files():
-    scraper = FakeScraper()
+    scraper = FakeScraper(after=BOTH_HANDED_IN)
     tasks.submit_task(scraper, "23855", "86617", [("a.pdf", b"A", "application/pdf"), ("b.txt", b"B", "text/plain")])
     url, data, files = scraper.uploads[0]
     assert url == "https://d.example.com/studies/lecture_task_present_proc.php"
@@ -105,6 +109,10 @@ HANDED_IN = DETAIL[: DETAIL.index('<form name="eeaa_new"')] + """<form action="l
 <input name="sem_code" type="hidden" value="S2"/><input name="lec_open_idx" type="hidden" value="23855"/>
 <table><tr><td>İşin verilmə</td><td><br/> My work.pptx <a href="file_down.php?table=t_lecture_task_present&amp;wr_idx=429379&amp;wr_fno=1"><img src="x.gif"/></a> <input name="file_del1" type="checkbox" value="20261204_1.pptx"/> Sil<br/>
 <input name="o_file1" type="file"/><br/><input name="o_file2" type="file"/></td></tr></table></form>"""
+BOTH_HANDED_IN = HANDED_IN.replace(
+    '<input name="o_file1"',
+    'b.txt <a href="file_down.php?table=t_lecture_task_present&amp;wr_idx=429379&amp;wr_fno=2"></a> <input name="file_del2" type="checkbox" value="20261204_2.txt"/> Sil<br/><input name="o_file1"',
+)
 PASSED = HANDED_IN + "<script>alert('Müddət başa çatdığından təqdim etmək mümkün deyil.');</script>"
 
 
@@ -128,14 +136,43 @@ def test_a_task_past_its_deadline_does_not_take_work_although_the_site_still_sho
 
 
 def test_a_new_file_takes_the_free_slot_and_keeps_the_one_handed_in():
-    scraper = FakeScraper(HANDED_IN)
-    tasks.submit_task(scraper, "23855", "86617", [("b.txt", b"B", "text/plain")])
+    scraper = FakeScraper(HANDED_IN, after=BOTH_HANDED_IN)
+    task = tasks.submit_task(scraper, "23855", "86617", [("b.txt", b"B", "text/plain")])
+    assert [f["name"] for f in task["submission_files"]] == ["My work.pptx", "b.txt"]
 
     _, data, files = scraper.uploads[0]
     assert data["idx"] == "429379" and data["mode"] == "edit"
     assert files == {"o_file2": ("b.txt", b"B", "text/plain")}
     with pytest.raises(tasks.SubmissionFull):
-        tasks.submit_task(scraper, "23855", "86617", [("a", b"", "x"), ("b", b"", "x")])
+        tasks.submit_task(FakeScraper(HANDED_IN), "23855", "86617", [("a", b"", "x"), ("b", b"", "x")])
+
+
+FILE_A, FILE_B = ("a.pdf", b"A", "application/pdf"), ("b.txt", b"B", "text/plain")
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "files"),
+    [(DETAIL, DETAIL, [FILE_A]), (DETAIL, HANDED_IN, [FILE_A, FILE_B]), (HANDED_IN, HANDED_IN, [FILE_B])],
+    ids=["nothing stored", "one of two stored", "only the earlier file"],
+)
+def test_an_upload_the_site_does_not_list_afterwards_is_not_a_success(before, after, files):
+    scraper = FakeScraper(before, after=after)
+
+    with pytest.raises(tasks.SubmissionUnconfirmed):
+        tasks.submit_task(scraper, "23855", "86617", files)
+    assert len(scraper.uploads) == 1
+
+
+@pytest.mark.parametrize("error", [requests.ReadTimeout("slow"), LoginError("expired")])
+def test_a_failure_after_the_upload_started_is_unconfirmed(monkeypatch, error):
+    scraper = FakeScraper()
+
+    def post_form(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(scraper, "post_form", post_form)
+    with pytest.raises(tasks.SubmissionUnconfirmed):
+        tasks.submit_task(scraper, "23855", "86617", [FILE_A])
 
 
 def test_a_handed_in_file_is_deleted_by_ticking_its_sil_box():

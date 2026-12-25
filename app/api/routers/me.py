@@ -87,7 +87,12 @@ for _resource, (_target, _summary, _model) in PAGES.items():
     "/schedule",
     summary="Lecture timetable, from the schedule channel",
     response_model=SchedulePage,
-    responses={**UNAUTHORIZED, 429: {"model": Detail, "description": "Too many requests; see `Retry-After`."}, **SITE_DOWN},
+    responses={
+        **UNAUTHORIZED,
+        429: {"model": Detail, "description": "Too many requests; see `Retry-After`."},
+        **SITE_DOWN,
+        503: {"model": Detail, "description": "The schedule channel could not be read (`code`: `timetable_unavailable`)."},
+    },
 )
 def read_schedule(
     scraper: SiteScraper = Depends(current_scraper),

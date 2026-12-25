@@ -109,15 +109,18 @@ def test_no_timetable_found_in_the_channel_is_empty(monkeypatch):
     assert service.read_timetable(SCRAPER, SOURCE) == EMPTY
 
 
-def test_channel_error_is_an_empty_timetable(monkeypatch):
-    monkeypatch.setattr(courses, "student_groups", lambda scraper: ["M2"])
+def test_a_channel_error_is_not_an_empty_timetable(api, monkeypatch):
 
     def broken(source, groups):
         raise channel.TimetableSourceError("not signed in")
 
     monkeypatch.setattr(channel, "search", broken)
 
-    assert service.read_timetable(SCRAPER, SOURCE) == EMPTY
+    response = api.get("/api/v1/me/schedule")
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "timetable_unavailable"
+    assert "not signed in" not in response.text  # the server's own setup problem stays in the log
 
 
 def test_both_weeks_are_one_block(monkeypatch):
