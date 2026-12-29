@@ -1,12 +1,13 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Path, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from ...schemas import Course, CourseAttendance, CourseItems, CourseScores, Detail, LecturePlan, MaterialDetail, TaskDetail
-from ...scraping import courses, grades, materials, tasks
+from ...scraping import archive, courses, grades, materials, notices, tasks
 from ...scraping.client import SiteScraper
 from ..deps import current_scraper
 from ..errors import SITE_DOWN, UNAUTHORIZED
 from ..files import add_download_links, file_response
+from ..ratelimit import limit_heavy
 from ..routes import SignedInFirstRoute
 
 router = APIRouter(prefix="/courses", tags=["Courses"])
@@ -131,6 +132,40 @@ def download_material_file(
     """Streams the file through the API, so the frontend does not need the site session."""
     upstream, filename = materials.open_material_file(scraper, material_id, file_no)
     return file_response(upstream, filename)
+
+
+@router.get(
+    "/{lec_open_idx}/materials/archive",
+    summary="Download the files of a course's materials as one zip",
+    name="download_materials_archive",
+    response_class=StreamingResponse,
+    dependencies=[Depends(limit_heavy)],
+    responses={
+        200: {"description": "The zip.", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+        **UNAUTHORIZED,
+        404: {"model": Detail, "description": "No course with that `lec_open_idx`, or none of the materials asked for is in it."},
+        429: {"model": Detail, "description": "Too many requests; see `Retry-After`."},
+        **SITE_DOWN,
+    },
+)
+def download_materials_archive(
+    lec_open_idx: str = LEC_OPEN_IDX,
+    ids: list[str] | None = Query(None, alias="id", max_length=200, description="Material `id`s to include, repeated; all of the course's when left out."),
+    scraper: SiteScraper = Depends(current_scraper),
+):
+    """Every file of the chosen materials. A material with several files gets its own folder. What could not be included
+    is listed in `_not included.txt` inside the zip. Each material counts as viewed on the university site, as opening it does."""
+    page = courses.course_items(scraper, lec_open_idx, "materials")
+    rows = [row for row in page["items"] if row.get("id") and (ids is None or row["id"] in ids)]
+    if not rows:
+        raise materials.MaterialNotFound("No such materials in this course")
+    filename = f"{archive.safe_name(page['course'] or 'Course', 'Course')} - materials.zip"
+    return StreamingResponse(
+        archive.stream_archive(scraper, rows),
+        media_type="application/zip",
+        # X-Accel-Buffering: nginx passes the bytes on as they come instead of collecting them.
+        headers={"Content-Disposition": notices.content_disposition(filename), "X-Accel-Buffering": "no"},
+    )
 
 
 TASK_ID = Path(pattern=r"^\d{1,12}$", description="Task `id` from a course's `tasks` list.")

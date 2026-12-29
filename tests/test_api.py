@@ -181,6 +181,29 @@ def test_course_material_and_its_file(client, monkeypatch):
     assert file.headers["content-type"] == "application/pdf" and 'filename="Slides.pdf"' in file.headers["content-disposition"]
 
 
+def test_course_materials_archive(client, monkeypatch):
+    rows = [{"id": "1", "subject": "Week 1"}, {"id": "2", "subject": "Week 2"}]
+    monkeypatch.setattr(courses, "course_items", lambda scraper, lec_open_idx, name, listing=None: {"course": "Şəbəkə", "items": rows})
+    seen = []
+
+    def material_detail(scraper, material_id):
+        seen.append(material_id)
+        return {"subject": f"Week {material_id}", "attachments": [{"name": "Slides.pdf", "file_no": "1"}]}
+
+    monkeypatch.setattr(materials, "material_detail", material_detail)
+    monkeypatch.setattr(materials, "open_material_file", lambda scraper, material_id, file_no: (UpstreamFile(), "Slides.pdf"))
+    headers = login(client)
+
+    everything = client.get("/api/v1/courses/7/materials/archive", headers=headers)
+    assert everything.status_code == 200 and everything.headers["content-type"] == "application/zip"
+    assert "filename*=UTF-8''%C5%9E" in everything.headers["content-disposition"] and seen == ["1", "2"]
+
+    seen.clear()
+    assert client.get("/api/v1/courses/7/materials/archive?id=2&id=99", headers=headers).status_code == 200 and seen == ["2"]
+    assert client.get("/api/v1/courses/7/materials/archive?id=99", headers=headers).status_code == 404
+    assert client.get("/api/v1/courses/7/materials/archive").status_code == 401
+
+
 def test_course_material_errors(client, monkeypatch):
     def missing(scraper, material_id):
         raise MaterialNotFound(f"No material with id {material_id}")
