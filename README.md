@@ -71,6 +71,7 @@ raw OpenAPI document is at `/openapi.json`.
 | `GET` | `/api/v1/courses/{lec_open_idx}/tasks` | ✔ | Course assessments and assignments (Qiymətləndirmə) |
 | `GET` | `/api/v1/courses/{lec_open_idx}/scores` | ✔ | Current points per component and the total |
 | `GET` | `/api/v1/courses/{lec_open_idx}/attendance` | ✔ | Attendance journal: per-class marks, score and percentage |
+| `GET` | `/api/v1/courses/{lec_open_idx}/materials/archive` | ✔ | The files of the course's materials (or of those named with `?id=`) as one zip |
 | `GET` | `/api/v1/courses/materials/{material_id}` | ✔ | One course material (Didaktik materiallar): subject, date, views, files and text |
 | `GET` | `/api/v1/courses/materials/{material_id}/files/{file_no}` | ✔ | Download a material's file (Qoşma) |
 | `GET` | `/api/v1/courses/{lec_open_idx}/tasks/{task_id}` | ✔ | One course task (the `Movzu` modal): period, type, text, links, files, `can_submit` |
@@ -82,6 +83,8 @@ raw OpenAPI document is at `/openapi.json`.
 The list tabs (`notices`, `board`, `materials`, `tasks`) return `items`: rows keyed in English (`subject`, `author`, `date`, `views`, ...), plus `id` when the row opens a detail view and `link` for its first link. An empty `items` means nothing was posted. `scores` holds only the points before the final exam (the final score comes from `GET /api/v1/me/scores`). Its `Məşğələ(40)` column adds up the graded seminar tasks of the `tasks` tab: usually two quizzes (10 each) and a midterm (20), but teachers add and split them freely, so `assessments` lists each one by its own title. The portal's `Davamiyyət` column is left out because attendance gives no points. It returns the table as shown (`table`, every other cell kept), the same split into `components` (name, max, score) and the `total`. `attendance` returns `info`, the mark `legend`, `header` values, the class `sessions` (dates) and every `students` row with one mark per class.
 
 `GET /api/v1/courses/materials/{material_id}` takes the `id` of a materials row and returns the material as the site shows it when the row is opened: `subject`, `author` (when the site shows one), `date`, `views`, `attachments` and `body`. Each attachment has a `download` path for its file, sent with the same `Authorization` header. `body` is the plain text, with line breaks kept; bold and list formatting are dropped. Opening a material counts as a view on the university site, as it does there. An unknown id is `404`.
+
+`GET /api/v1/courses/{lec_open_idx}/materials/archive` streams a zip of every file of the course's materials; repeat `id` to take only some (at most 200). A material with several files gets its own folder. Files that could not be read and materials without files are listed in `_not included.txt` inside the zip, since the response has already started by then.
 
 Every data endpoint scrapes the university site live, so a call takes as long as the portal needs to respond. If the portal session has expired the endpoint answers `401` and you log in again.
 
@@ -232,6 +235,7 @@ app/
     course_parsing.py the pure HTML reading those use (tables, score grids, attendance journal, plan)
     notices.py       notice detail and attachment download
     materials.py     course material detail (text and files) and file download
+    archive.py       the files of many materials as one zip, streamed
     tasks.py         course task detail (text, links, files), file download and handing in work
     certs/             sso_intermediate.pem: the certificate the SSO host doesn't send, trusted for that host only; remove once it's fixed
   timetable/         timetable from the channel's PDFs
