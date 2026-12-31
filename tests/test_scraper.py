@@ -207,3 +207,78 @@ def test_sso_trust_store_adds_the_intermediate_to_the_usual_roots():
     subjects = [{key: value for rdn in cert["subject"] for key, value in rdn} for cert in _sso_trust().get_ca_certs()]
 
     assert any(subject.get("commonName") == "Sectigo Public Server Authentication CA DV R36" for subject in subjects)
+
+
+def test_sso_platform_launch_retries_transient_503_and_succeeds(monkeypatch):
+    scraper = SiteScraper(make_settings(), "user")
+    answers = sign_in_answers()
+    launch_url = SSO + "api/auth/platform-launch"
+    attempts = {"launch": 0}
+    sleeps = []
+
+    monkeypatch.setattr("app.scraping.client.time.sleep", sleeps.append)
+
+    def request(method, url, **kwargs):
+        if (method, url) == ("POST", launch_url):
+            attempts["launch"] += 1
+            if attempts["launch"] == 1:
+                err_resp = FakeResponse(url, status_code=503)
+                raise requests.HTTPError("503 from /api/auth/platform-launch", response=err_resp)
+        return answers[(method, url)]
+
+    monkeypatch.setattr(scraper, "_request", request)
+
+    scraper.login("secret")
+
+    assert attempts["launch"] == 2
+    assert sleeps == [0.5]
+
+
+def test_sso_platform_launch_raises_after_exhausting_503_retries(monkeypatch):
+    scraper = SiteScraper(make_settings(), "user")
+    answers = sign_in_answers()
+    launch_url = SSO + "api/auth/platform-launch"
+    attempts = {"launch": 0}
+    sleeps = []
+
+    monkeypatch.setattr("app.scraping.client.time.sleep", sleeps.append)
+
+    def request(method, url, **kwargs):
+        if (method, url) == ("POST", launch_url):
+            attempts["launch"] += 1
+            err_resp = FakeResponse(url, status_code=503)
+            raise requests.HTTPError("503 from /api/auth/platform-launch", response=err_resp)
+        return answers[(method, url)]
+
+    monkeypatch.setattr(scraper, "_request", request)
+
+    with pytest.raises(requests.HTTPError, match="503 from /api/auth/platform-launch"):
+        scraper.login("secret")
+
+    assert attempts["launch"] == 3
+    assert sleeps == [0.5, 1.0]
+
+
+def test_sso_platform_launch_does_not_retry_non_transient_500(monkeypatch):
+    scraper = SiteScraper(make_settings(), "user")
+    answers = sign_in_answers()
+    launch_url = SSO + "api/auth/platform-launch"
+    attempts = {"launch": 0}
+    sleeps = []
+
+    monkeypatch.setattr("app.scraping.client.time.sleep", sleeps.append)
+
+    def request(method, url, **kwargs):
+        if (method, url) == ("POST", launch_url):
+            attempts["launch"] += 1
+            err_resp = FakeResponse(url, status_code=500)
+            raise requests.HTTPError("500 from /api/auth/platform-launch", response=err_resp)
+        return answers[(method, url)]
+
+    monkeypatch.setattr(scraper, "_request", request)
+
+    with pytest.raises(requests.HTTPError, match="500 from /api/auth/platform-launch"):
+        scraper.login("secret")
+
+    assert attempts["launch"] == 1
+    assert sleeps == []

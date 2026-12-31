@@ -59,6 +59,7 @@ def current_scraper(
         on_save=lambda cookies: store.save_cookies(user.id, cookies),
         # Only students who stay signed in get a new site session made for them; everyone else logs in again.
         saved_password=(lambda: store.saved_password(user.id)) if user.stay_signed_in else None,
+        stored_cookies=(lambda: store.get_cookies(user.id)) if user.stay_signed_in else None,
     )
     scraper.user = user
     return scraper
