@@ -1,5 +1,22 @@
 import copy
+import json
 from http.cookiejar import CookieJar
+
+from requests.cookies import RequestsCookieJar, create_cookie
+
+
+def dump_cookies(jar: RequestsCookieJar) -> str:
+    return json.dumps(
+        [
+            {k: getattr(c, k) for k in ("name", "value", "domain", "path", "secure", "expires")}
+            for c in jar
+        ]
+    )
+
+
+def load_cookies(jar: RequestsCookieJar, data: str) -> None:
+    for item in json.loads(data):
+        jar.set_cookie(create_cookie(**item))
 
 
 def share_cookies_across_subdomains(jar: CookieJar, base_domain: str) -> None:

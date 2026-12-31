@@ -116,6 +116,17 @@ class AccountsMixin:
                 log.warning("Stored cookies for user %s could not be decrypted", row[0])
         return User(id=row[0], site_username=row[1], cookies=cookies, stay_signed_in=row[3], session_id=row[4])
 
+    def get_cookies(self, user_id: int) -> str | None:
+        with self._connect() as db:
+            row = db.execute("SELECT cookies_enc FROM users WHERE id = %s", (user_id,)).fetchone()
+        if not row or not row[0]:
+            return None
+        try:
+            return self.fernet.decrypt(row[0]).decode()
+        except InvalidToken:
+            log.warning("Stored cookies for user %s could not be decrypted", user_id)
+            return None
+
     def save_cookies(self, user_id: int, cookies: str) -> None:
         with self._connect() as db:
             db.execute("UPDATE users SET cookies_enc = %s WHERE id = %s", (self.fernet.encrypt(cookies.encode()), user_id))

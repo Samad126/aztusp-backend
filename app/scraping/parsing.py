@@ -3,9 +3,11 @@
 import re
 from urllib.parse import urlparse
 
-from bs4 import Tag
+from bs4 import BeautifulSoup, Tag
 
-from .targets import FIELD_MAP
+from .targets import FIELD_MAP, Section, Target
+
+SKIPPED_INPUT_TYPES = {"submit", "button", "image", "reset", "file"}
 
 
 def safe_url(url: str, schemes: tuple[str, ...] = ("http", "https")) -> str | None:
@@ -94,3 +96,40 @@ def parse_pairs(table: Tag) -> dict[str, str]:
         if len(cells) == 2:
             pairs[cells[0].get_text(" ", strip=True)] = cells[1].get_text(" ", strip=True)
     return pairs
+
+
+def form_payload(form: Tag) -> dict[str, str]:
+    """Collect every named input in the form, including hidden CSRF tokens."""
+    payload = {}
+    for element in form.find_all("input"):
+        name = element.get("name")
+        kind = (element.get("type") or "text").lower()
+        if not name or kind in SKIPPED_INPUT_TYPES:
+            continue
+        if kind in {"checkbox", "radio"} and not element.has_attr("checked"):
+            continue
+        payload[name] = element.get("value", "")
+    return payload
+
+
+def section_blocks(soup: BeautifulSoup, section: Section) -> list[Tag]:
+    """The blocks of a section: what `container` matches, narrowed to those that match `requires` too."""
+    blocks = soup.select(section.container)
+    if section.requires:
+        blocks = [block for block in blocks if block.select_one(section.requires)]
+    return blocks
+
+
+def has_target_content(soup: BeautifulSoup, target: Target) -> bool:
+    """Whether the page has any element the target looks for (an empty table still counts: it is the student's real data)."""
+    selectors = [*target.tables.values(), *target.pairs.values(), *target.fields.values()]
+    if not selectors and not target.sections:
+        return True
+    return any(soup.select_one(selector) for selector in selectors) or any(section_blocks(soup, section) for section in target.sections.values())
+
+
+def describe_page(soup: BeautifulSoup) -> str:
+    """A short, personal-data-free description of a page for the logs: its title, size and whether it is only scripts."""
+    title = soup.title.get_text(" ", strip=True)[:80] if soup.title else None
+    text = soup.get_text(" ", strip=True)
+    return f"title={title!r} chars={len(str(soup))} text_chars={len(text)} forms={len(soup.find_all('form'))}"

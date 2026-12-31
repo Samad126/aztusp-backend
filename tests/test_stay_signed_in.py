@@ -125,3 +125,52 @@ def test_a_page_without_the_expected_content_is_left_as_it_is_without_a_saved_pa
     empty = FakeResponse("https://d.example.com/telebe/score_view.php", "<p>nothing here</p>")
     scraper = scraper_with(None, [empty], [])
     assert scraper.scrape(TARGETS_BY_NAME["scores"])["tables"]["semesters"] == []
+
+
+def test_concurrent_relogins_for_the_same_student_reuse_fresh_cookies():
+    import json
+    import threading
+
+    old_cookies = json.dumps([{"name": "sid", "value": "old", "domain": ".example.com", "path": "/", "secure": True, "expires": None}])
+    new_cookies = json.dumps([{"name": "sid", "value": "new", "domain": ".example.com", "path": "/", "secure": True, "expires": None}])
+    db_state = {"cookies": old_cookies}
+    logins = []
+    entered = threading.Event()
+    proceed = threading.Event()
+
+    def make_scraper():
+        s = SiteScraper(
+            SETTINGS,
+            "concurrent_student",
+            cookies=old_cookies,
+            on_save=lambda c: db_state.__setitem__("cookies", c),
+            saved_password=lambda: "secret",
+            stored_cookies=lambda: db_state["cookies"],
+        )
+        queue = [OUT, IN]
+        s._request = lambda method, url, **kw: queue.pop(0)
+
+        def fake_login():
+            logins.append(s._password)
+            entered.set()
+            proceed.wait(timeout=2)
+            s.session.cookies.set("sid", "new", domain=".example.com", path="/")
+            db_state["cookies"] = new_cookies
+
+        s._login = fake_login
+        return s
+
+    s1, s2 = make_scraper(), make_scraper()
+    results = []
+    t1 = threading.Thread(target=lambda: results.append(s1.fetch("https://d.example.com/page").text))
+    t2 = threading.Thread(target=lambda: results.append(s2.fetch("https://d.example.com/page").text))
+    t1.start()
+    assert entered.wait(timeout=2)
+    t2.start()
+    proceed.set()
+    t1.join(timeout=2)
+    t2.join(timeout=2)
+
+    assert results == ["ok", "ok"]
+    assert logins == ["secret"]
+    assert s2.session.cookies.get("sid") == "new"

@@ -1,29 +1,27 @@
 import functools
-import json
 import logging
 import ssl
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import requests
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
 from requests.certs import where as default_ca_bundle
-from requests.cookies import RequestsCookieJar, create_cookie
 
 from ..config import Settings
-from .cookies import share_cookies_across_subdomains
-from .parsing import is_total, map_keys, parse_pairs, parse_table
+from .cookies import dump_cookies, load_cookies, share_cookies_across_subdomains
+from .parsing import describe_page, form_payload, has_target_content, is_total, map_keys, parse_pairs, parse_table, section_blocks
 from .targets import Section, Target
 
 log = logging.getLogger(__name__)
 
 MAX_REDIRECTS = 10
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
-SKIPPED_INPUT_TYPES = {"submit", "button", "image", "reset", "file"}
 
 # The dashboard only serves inner pages to pjax requests; a plain GET bounces to /telebe.
 PJAX_HEADERS = {
@@ -45,6 +43,21 @@ DASHBOARD_SYSTEM = "GSAP"
 # The statuses the SSO answers a wrong username or password with. Other errors are site failures, so the watcher
 # doesn't pause a student's checks for them.
 REJECTED_STATUSES = {400, 401}
+# Transient gateway/availability errors from SSO API endpoints (e.g. /api/auth/platform-launch returning 503).
+TRANSIENT_STATUSES = {502, 503, 504}
+SSO_RETRY_DELAYS = (0.5, 1.0)
+
+_relogin_locks_guard = threading.Lock()
+_relogin_locks: dict[str, threading.Lock] = {}
+
+
+def _relogin_lock(username: str) -> threading.Lock:
+    with _relogin_locks_guard:
+        lock = _relogin_locks.get(username)
+        if lock is None:
+            lock = threading.Lock()
+            _relogin_locks[username] = lock
+        return lock
 
 # newsso.aztu.edu.az sends its certificate without the intermediate that issued it. Browsers fetch that intermediate
 # themselves, but requests can't, so it is trusted here too. The chain still has to end at a root in certifi.
@@ -67,20 +80,6 @@ class BadCredentials(LoginError):
 def masked(username: str) -> str:
     """A student id for the logs: enough to tell accounts apart while debugging, not the whole id."""
     return f"{username[:2]}***{username[-2:]}" if len(username) > 5 else "***"
-
-
-def dump_cookies(jar: RequestsCookieJar) -> str:
-    return json.dumps(
-        [
-            {k: getattr(c, k) for k in ("name", "value", "domain", "path", "secure", "expires")}
-            for c in jar
-        ]
-    )
-
-
-def load_cookies(jar: RequestsCookieJar, data: str) -> None:
-    for item in json.loads(data):
-        jar.set_cookie(create_cookie(**item))
 
 
 @functools.cache
@@ -112,6 +111,7 @@ class SiteScraper:
         cookies: str | None = None,
         on_save: Callable[[str], None] | None = None,
         saved_password: Callable[[], str | None] | None = None,
+        stored_cookies: Callable[[], str | None] | None = None,
     ):
         self.settings = settings
         self.username = username
@@ -119,6 +119,8 @@ class SiteScraper:
         self._on_save = on_save
         # Given only for students who stay signed in: used to open a new site session when the saved one has run out.
         self._saved_password = saved_password
+        self._stored_cookies = stored_cookies
+        self._loaded_cookies = cookies
         self.session = requests.Session()
         self.session.headers["User-Agent"] = "Mozilla/5.0 (compatible; AZTUSP/1.0)"
         self.session.mount(urljoin(settings.login_url, "/"), _SsoAdapter())
@@ -146,7 +148,7 @@ class SiteScraper:
     def scrape(self, target: Target) -> dict:
         url = urljoin(self.settings.dashboard_url, target.path)
         soup = self.fetch(url, headers=PJAX_HEADERS if target.pjax else None)
-        if not _has_target_content(soup, target):
+        if not has_target_content(soup, target):
             # Not the page we asked for: the saved session may be dead in a way that is not a redirect. Students who stay
             # signed in get a new session and one more try; for the others the page is read as it is.
             log.warning("%s: %s has none of its expected elements: %s", masked(self.username), target.name, describe_page(soup))
@@ -256,13 +258,22 @@ class SiteScraper:
         password = self._saved_password() if self._saved_password else None
         if password is None:
             return False
-        self._password = password
-        try:
-            self._login()
-        except BadCredentials as exc:
-            raise LoginError("The saved password no longer works, please log in again") from exc
-        finally:
-            self._password = None
+        with _relogin_lock(self.username):
+            # Parallel requests from the same student see an expired session together; reuse fresh cookies if another won.
+            if self._stored_cookies:
+                fresh = self._stored_cookies()
+                if fresh and fresh != self._loaded_cookies:
+                    self.session.cookies.clear()
+                    load_cookies(self.session.cookies, fresh)
+                    self._loaded_cookies = fresh
+                    return True
+            self._password = password
+            try:
+                self._login()
+            except BadCredentials as exc:
+                raise LoginError("The saved password no longer works, please log in again") from exc
+            finally:
+                self._password = None
         return True
 
     def _login(self) -> None:
@@ -292,10 +303,20 @@ class SiteScraper:
         log.info("Logged in as %s", masked(self.username))
 
     def _sso_post(self, path: str, body: dict) -> requests.Response:
-        """POST JSON to the SSO's API. The sign-in was already accepted, so any failure here is raised."""
-        response = self._request("POST", urljoin(self.settings.login_url, path), json=body)
-        response.raise_for_status()
-        return response
+        """POST JSON to the SSO's API. Retries transient 502/503/504 responses from the SSO."""
+        url = urljoin(self.settings.login_url, path)
+        for delay in (*SSO_RETRY_DELAYS, None):
+            try:
+                response = self._request("POST", url, json=body)
+                response.raise_for_status()
+                return response
+            except requests.HTTPError as exc:
+                status = exc.response.status_code if exc.response is not None else None
+                if delay is None or status not in TRANSIENT_STATUSES:
+                    raise
+                log.warning("SSO %s returned %s for %s, retrying in %.1fs", path, status, masked(self.username), delay)
+                time.sleep(delay)
+        raise AssertionError("unreachable")
 
     def _enter_dashboard(self, launch: dict) -> None:
         """Hand the sign-in to the dashboard as the SSO page does: open the redirect, or post the assertion to it."""
@@ -352,44 +373,9 @@ class SiteScraper:
 
     def _save_cookies(self) -> None:
         if self._on_save:
-            self._on_save(dump_cookies(self.session.cookies))
-
-
-def form_payload(form: Tag) -> dict[str, str]:
-    """Collect every named input in the form, including hidden CSRF tokens."""
-    payload = {}
-    for element in form.find_all("input"):
-        name = element.get("name")
-        kind = (element.get("type") or "text").lower()
-        if not name or kind in SKIPPED_INPUT_TYPES:
-            continue
-        if kind in {"checkbox", "radio"} and not element.has_attr("checked"):
-            continue
-        payload[name] = element.get("value", "")
-    return payload
-
-
-def section_blocks(soup: BeautifulSoup, section: Section) -> list[Tag]:
-    """The blocks of a section: what `container` matches, narrowed to those that match `requires` too."""
-    blocks = soup.select(section.container)
-    if section.requires:
-        blocks = [block for block in blocks if block.select_one(section.requires)]
-    return blocks
-
-
-def _has_target_content(soup: BeautifulSoup, target: Target) -> bool:
-    """Whether the page has any element the target looks for (an empty table still counts: it is the student's real data)."""
-    selectors = [*target.tables.values(), *target.pairs.values(), *target.fields.values()]
-    if not selectors and not target.sections:
-        return True
-    return any(soup.select_one(selector) for selector in selectors) or any(section_blocks(soup, section) for section in target.sections.values())
-
-
-def describe_page(soup: BeautifulSoup) -> str:
-    """A short, personal-data-free description of a page for the logs: its title, size and whether it is only scripts."""
-    title = soup.title.get_text(" ", strip=True)[:80] if soup.title else None
-    text = soup.get_text(" ", strip=True)
-    return f"title={title!r} chars={len(str(soup))} text_chars={len(text)} forms={len(soup.find_all('form'))}"
+            dumped = dump_cookies(self.session.cookies)
+            self._loaded_cookies = dumped
+            self._on_save(dumped)
 
 
 # A dashboard session that ran out is not always redirected to the SSO: the dashboard can also answer 200 with a tiny
